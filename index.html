@@ -27,13 +27,7 @@
           <span class="avatar" id="chipAvatar">👤</span>
           <span class="sync-badge" id="chipSyncStatus">Guest</span>
         </div>
-        <div class="zoomer" id="zoomer">
-          <button data-z="0.88">A</button>
-          <button data-z="1" class="on">A</button>
-          <button data-z="1.18" style="font-size:1.05rem">A+</button>
-        </div>
         <button class="icon-btn" id="themeBtn">☾</button>
-        <button class="icon-btn" id="helpBtn" title="Help & Keyboard Shortcuts (?)">?</button>
       </div>
     </div>
   </header>
@@ -220,6 +214,43 @@
           <option value="'Lateef', serif">Lateef (Regional Naskh)</option>
         </select>
       </div>
+      <div class="sett-row">
+        <div>
+          <label>Arabic Text Font Size</label>
+          <small>Adjust font scale for Quranic Arabic text across all cards.</small>
+        </div>
+        <select id="arFontSizeSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
+          <option value="small">Small (85%)</option>
+          <option value="medium" selected>Medium (100%)</option>
+          <option value="large">Large (120%)</option>
+          <option value="xlarge">Extra Large (140%)</option>
+        </select>
+      </div>
+      <div class="sett-row">
+        <div>
+          <label>English Translation Font Size</label>
+          <small>Adjust font scale for English translation &amp; subtitles.</small>
+        </div>
+        <select id="enFontSizeSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
+          <option value="small">Small (85%)</option>
+          <option value="medium" selected>Medium (100%)</option>
+          <option value="large">Large (115%)</option>
+          <option value="xlarge">Extra Large (130%)</option>
+        </select>
+      </div>
+      <div class="sett-row">
+        <div>
+          <label>Audio Reciter (Qari Voice)</label>
+          <small>Choose your preferred audio reciter for verse listening.</small>
+        </div>
+        <select id="qariSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
+          <option value="Alafasy_128kbps" selected>Mishary Rashid Alafasy</option>
+          <option value="Husary_128kbps">Mahmoud Khalil Al-Husary</option>
+          <option value="Abdul_Basit_Murattal_192kbps">Abdul Basit (Murattal)</option>
+          <option value="Minshawy_Murattal_128kbps">Mohamed Siddiq El-Minshawi</option>
+          <option value="Abu_Bakr_Ash-Shaatree_128kbps">Abu Bakr Al-Shatri</option>
+        </select>
+      </div>
     </div>
 
     <div class="sett-card" style="margin-top:16px;">
@@ -308,7 +339,7 @@
       <a href="#" onclick="go('quran'); return false;">Quran</a>
       <a href="#" onclick="go('settings'); return false;">Settings</a>
     </div>
-    <div class="ver" id="appVersion">v1.7.8 (updated 2026-07-25 21:01)</div>
+    <div class="ver" id="appVersion">v1.9.0 (updated 2026-08-18 19:21)</div>
     <div>Built with patience for memorizers of the Holy Quran.</div>
   </footer>
 </div>

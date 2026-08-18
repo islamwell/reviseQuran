@@ -167,6 +167,29 @@ export function applyArabicFont(fontFamily) {
   }
 }
 
+export function applyFontSizes(arSize, enSize) {
+  const root = document.documentElement;
+  const arScales = {
+    small: '1.35rem',
+    medium: '1.65rem',
+    large: '1.95rem',
+    xlarge: '2.3rem'
+  };
+
+  const enScales = {
+    small: '0.82rem',
+    medium: '0.95rem',
+    large: '1.1rem',
+    xlarge: '1.25rem'
+  };
+
+  const arVal = arScales[arSize] || arScales.medium;
+  const enVal = enScales[enSize] || enScales.medium;
+
+  root.style.setProperty('--fz-ar', arVal);
+  root.style.setProperty('--fz-en', enVal);
+}
+
 // Load state from localStorage
 function loadState() {
   try {
@@ -178,14 +201,94 @@ function loadState() {
       if (!S.dailyGoal) S.dailyGoal = 10;
       if (!S.cycleDays) S.cycleDays = 30;
       if (!S.arabicFont) S.arabicFont = "'Scheherazade New', serif";
+      if (!S.arabicFontSize) S.arabicFontSize = "medium";
+      if (!S.englishFontSize) S.englishFontSize = "medium";
+      if (!S.qari) S.qari = "Alafasy_128kbps";
       if (!S.logs) S.logs = [];
       if (!S.reminders) S.reminders = { enabled: false, time: "08:00", lastFired: null };
     }
     if (!S.arabicFont) S.arabicFont = "'Scheherazade New', serif";
+    if (!S.arabicFontSize) S.arabicFontSize = "medium";
+    if (!S.englishFontSize) S.englishFontSize = "medium";
+    if (!S.qari) S.qari = "Alafasy_128kbps";
     applyArabicFont(S.arabicFont);
+    applyFontSizes(S.arabicFontSize, S.englishFontSize);
   } catch (e) {
     console.error("Failed to load local storage state", e);
   }
+}
+
+/* ============ AUDIO PLAYER ENGINE (EveryAyah CDN) ============ */
+let currentAudio = null;
+let currentAudioAyahId = null;
+
+export function getAyahAudioUrl(sNum, aNum) {
+  const qari = S.qari || 'Alafasy_128kbps';
+  const sStr = String(sNum).padStart(3, '0');
+  const aStr = String(aNum).padStart(3, '0');
+  return `https://everyayah.com/data/${qari}/${sStr}${aStr}.mp3`;
+}
+
+export function playAyahAudio(sNum, aNum) {
+  const url = getAyahAudioUrl(sNum, aNum);
+  const ayahId = `${sNum}:${aNum}`;
+  
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+    const oldId = currentAudioAyahId;
+    currentAudioAyahId = null;
+    updateAudioBtnUI(oldId, false);
+    if (oldId === ayahId) return; // Toggle pause/stop
+  }
+
+  currentAudioAyahId = ayahId;
+  updateAudioBtnUI(ayahId, true);
+
+  const audio = new Audio(url);
+  currentAudio = audio;
+
+  audio.play().catch(err => {
+    console.warn("Audio playback error", err);
+    toast("Could not play audio. Check internet connection.");
+    updateAudioBtnUI(ayahId, false);
+    currentAudio = null;
+    currentAudioAyahId = null;
+  });
+
+  audio.onended = () => {
+    updateAudioBtnUI(ayahId, false);
+    currentAudio = null;
+    currentAudioAyahId = null;
+  };
+}
+
+export function stopAyahAudio() {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  if (currentAudioAyahId) {
+    const oldId = currentAudioAyahId;
+    currentAudioAyahId = null;
+    updateAudioBtnUI(oldId, false);
+  }
+}
+window.playAyahAudio = playAyahAudio;
+window.stopAyahAudio = stopAyahAudio;
+
+function updateAudioBtnUI(ayahId, isPlaying) {
+  if (!ayahId) return;
+  const btns = document.querySelectorAll(`[data-audio-id="${ayahId}"]`);
+  btns.forEach(btn => {
+    if (isPlaying) {
+      btn.classList.add('playing');
+      btn.innerHTML = `⏸️ Playing...`;
+    } else {
+      btn.classList.remove('playing');
+      btn.innerHTML = `🔊 Listen`;
+    }
+  });
 }
 
 let syncDebounceTimer = null;
@@ -400,11 +503,11 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v1.7.8 (updated 2026-07-25 21:01)`;  
+    verDiv.textContent = `v1.9.0 (updated 2026-08-18 19:21)`;  
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v1.7.8`;
+    settVerBadge.textContent = `v1.9.0`;
   }
 }
 
@@ -717,8 +820,8 @@ function renderRevise() {
           <div class="gh-left" onclick="startSurahRevision(${sNum}); event.stopPropagation();" title="Tap name to revise this Surah">
             <span class="gh-ar">${cleanArName(surahAr)}</span>
             <div class="gh-info">
-              <b class="gh-title">${cleanEnName(surahName)}</b>
-              <span class="gh-sub">${grp.items.length}/${grp.surah.ayahs.length} · Tap name to revise ⚡</span>
+              <b class="gh-title">${sNum} ${cleanEnName(surahName)}</b>
+              <span class="gh-sub">${grp.items.length}/${grp.surah.ayahs.length}</span>
             </div>
           </div>
           <div class="gh-right" onclick="toggleReviseGroup(${sNum}); event.stopPropagation();" title="Tap triangle to expand/collapse">
@@ -1100,9 +1203,16 @@ function renderSettings() {
   const remindersToggle = document.getElementById('remindersToggle');
   const reminderTimeInput = document.getElementById('reminderTimeInput');
   
+  const arFontSizeSelect = document.getElementById('arFontSizeSelect');
+  const enFontSizeSelect = document.getElementById('enFontSizeSelect');
+  const qariSelect = document.getElementById('qariSelect');
+  
   if (goalSelect) goalSelect.value = S.dailyGoal || 10;
   if (cycleSelect) cycleSelect.value = S.cycleDays || 30;
   if (fontSelect) fontSelect.value = S.arabicFont || "'Scheherazade New', serif";
+  if (arFontSizeSelect) arFontSizeSelect.value = S.arabicFontSize || "medium";
+  if (enFontSizeSelect) enFontSizeSelect.value = S.englishFontSize || "medium";
+  if (qariSelect) qariSelect.value = S.qari || "Alafasy_128kbps";
   if (remindersToggle) remindersToggle.checked = !!S.reminders?.enabled;
   if (reminderTimeInput) reminderTimeInput.value = S.reminders?.time || "08:00";
 }
@@ -1172,6 +1282,7 @@ export function checkReminderAlarms() {
 
 /* ============ AYAH RATING DETAIL DIALOG & INTERACTION ============ */
 export function closeSurahDetail() {
+  stopAyahAudio();
   saveState();
   renderHome();
   renderQuran();
@@ -1219,7 +1330,7 @@ export function openSurahDetail(sNum, scrollToIndex = null) {
     <p style="font-size:0.78rem;color:var(--ink2);margin-bottom:14px;">${surah.en} · ${surah.ayahs.length} Ayahs · Juz ${surah.juz}</p>
 
     <div style="margin-bottom:12px;padding:8px 12px;background:var(--bg2);border-radius:8px;font-size:0.72rem;color:var(--ink2);display:flex;align-items:center;justify-content:space-between;">
-      <span>💡 Tap Arabic or English text box to cycle rating:</span>
+      <span>💡 Tap text box to cycle rating. Tap 🔊 to listen:</span>
       <span style="font-weight:800;color:var(--ink)">🔴 Weak → 🟡 Med → 🟢 Strong</span>
     </div>
     
@@ -1242,6 +1353,9 @@ export function openSurahDetail(sNum, scrollToIndex = null) {
           <div id="ayah-card-${sNum}-${idx}" style="padding:14px 0;border-bottom:1px solid var(--line);scroll-margin-top:20px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span style="font-size:0.75rem;font-weight:800;color:var(--gold);">Ayah ${idx + 1}</span>
+              <button class="audio-btn" data-audio-id="${sNum}:${idx + 1}" onclick="playAyahAudio(${sNum}, ${idx + 1}); event.stopPropagation();">
+                🔊 Listen
+              </button>
             </div>
             
             <!-- Tap Arabic Text to Cycle Rating -->
@@ -1412,6 +1526,7 @@ export function startSurahRevision(sNum) {
 }
 
 export function endSession(finished) {
+  stopAyahAudio();
   document.getElementById('practice').classList.remove('open');
   renderHome();
   renderRevise();
@@ -1419,6 +1534,7 @@ export function endSession(finished) {
 }
 
 function renderPracticeCard() {
+  stopAyahAudio();
   const ayah = practiceQueue[practiceIndex];
   const total = practiceQueue.length;
   
@@ -1432,16 +1548,41 @@ function renderPracticeCard() {
   if (pBody) {
     if (pBody._revealTimer) clearTimeout(pBody._revealTimer);
     
+    // Determine grade level for highlighting and delay (+1s average, +2s weak)
+    const stA = S.stats[ayah.id]?.a || S.stats[ayah.id]?.m;
+    const currentLvl = strengthToRating(ayah.combined, stA?.lvl);
+    
+    let highlightBg = 'var(--card)';
+    let highlightBorder = '1px solid var(--line)';
+    let extraDelay = 0;
+    
+    if (currentLvl === 1) { // Weak (🔴)
+      highlightBg = 'linear-gradient(135deg, rgba(224, 86, 86, 0.22) 0%, rgba(95, 25, 25, 0.15) 100%)';
+      highlightBorder = '1.5px solid rgba(224, 86, 86, 0.55)';
+      extraDelay = 2000; // +2 seconds delay for weak
+    } else if (currentLvl === 2) { // Medium / Average (🟡)
+      highlightBg = 'linear-gradient(135deg, rgba(234, 179, 8, 0.22) 0%, rgba(140, 95, 10, 0.15) 100%)';
+      highlightBorder = '1.5px solid rgba(234, 179, 8, 0.65)';
+      extraDelay = 1000; // +1 second delay for average
+    } else if (currentLvl === 3) { // Strong (🟢)
+      highlightBg = 'linear-gradient(135deg, rgba(22, 117, 102, 0.22) 0%, rgba(15, 60, 52, 0.15) 100%)';
+      highlightBorder = '1.5px solid rgba(61, 220, 151, 0.55)';
+      extraDelay = 0;
+    }
+    
     pBody.innerHTML = `
       <span class="phase-chip recite">① Recite from Memory</span>
-      <div class="p-card">
+      <div class="p-card" style="background: ${highlightBg}; border: ${highlightBorder}; transition: all 0.3s ease;">
         <span class="p-ref">
           <span class="p-ref-ar">${cleanArName(ayah.s.ar)}</span>
           <span>${cleanEnName(ayah.s.name)} ${ayah.s.n}:${ayah.ai + 1}</span>
+          <button class="audio-btn" data-audio-id="${ayah.s.n}:${ayah.ai + 1}" onclick="playAyahAudio(${ayah.s.n}, ${ayah.ai + 1}); event.stopPropagation();">
+            🔊 Listen
+          </button>
         </span>
         <p class="p-prompt">Recite aloud from memory</p>
-        <div class="hidden-text revealed" id="hidTextReveal" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center;">
-          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink2);">${ayah.en}</span>
+        <div class="hidden-text revealed" id="hidTextReveal" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: rgba(0,0,0,0.12); border-color: rgba(255,255,255,0.15);">
+          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink);">${ayah.en}</span>
           <span class="reveal-ar" id="prArabic" style="min-height: 40px; display: block;"></span>
         </div>
       </div>
@@ -1461,9 +1602,10 @@ function renderPracticeCard() {
     const fullText = ayah.ar;
     
     // Cut delay by 70% (30% of original): 300ms min, 45,000ms max for longest ayah (1194 chars)
+    // plus extra delay (+1s if average, +2s if weak)
     const maxChars = 1194;
     const fraction = Math.min(1, (fullText.length || 1) / maxChars);
-    const initialDelay = 300 + fraction * (45000 - 300);
+    const initialDelay = 300 + fraction * (45000 - 300) + extraDelay;
     
     // Typewriter animation: displaying letters a little slower (approx 65ms per char)
     const typeSpeed = Math.max(65, Math.min(110, 4500 / (fullText.length || 1)));
@@ -1485,12 +1627,17 @@ function renderPracticeCard() {
 }
 
 function gradePractice(level) {
+  stopAyahAudio();
   const ayah = practiceQueue[practiceIndex];
   setAyahRating(ayah.id, 'a', level);
   setAyahRating(ayah.id, 'm', level);
   
   S.today.done++;
   saveState();
+  
+  if (S.today.done === S.dailyGoal) {
+    toast(`🎉 Goal Met! ${S.today.done} reviews completed today! 🌟`);
+  }
   
   if (practiceIndex + 1 >= practiceQueue.length) {
     endSession(true);
@@ -1779,6 +1926,35 @@ function setupEventListeners() {
       saveState();
       applyArabicFont(S.arabicFont);
       toast("Quranic font updated");
+    };
+  }
+
+  const arFontSizeSelect = document.getElementById('arFontSizeSelect');
+  if (arFontSizeSelect) {
+    arFontSizeSelect.onchange = (e) => {
+      S.arabicFontSize = e.target.value;
+      saveState();
+      applyFontSizes(S.arabicFontSize, S.englishFontSize);
+      toast("Arabic font size updated");
+    };
+  }
+
+  const enFontSizeSelect = document.getElementById('enFontSizeSelect');
+  if (enFontSizeSelect) {
+    enFontSizeSelect.onchange = (e) => {
+      S.englishFontSize = e.target.value;
+      saveState();
+      applyFontSizes(S.arabicFontSize, S.englishFontSize);
+      toast("English font size updated");
+    };
+  }
+
+  const qariSelect = document.getElementById('qariSelect');
+  if (qariSelect) {
+    qariSelect.onchange = (e) => {
+      S.qari = e.target.value;
+      saveState();
+      toast("Audio reciter updated");
     };
   }
   
