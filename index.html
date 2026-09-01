@@ -281,6 +281,23 @@
       </div>
     </div>
 
+    <!-- Shareable Progress Report Card -->
+    <div class="sett-card" style="margin-top:16px;border:1px solid var(--acc);background:var(--acc-soft);">
+      <h3 style="color:var(--acc);display:flex;align-items:center;justify-content:space-between;">
+        <span>📤 Share Progress Report</span>
+        <span style="font-size:0.75rem;color:var(--ink2);">For Teacher / Sheikh</span>
+      </h3>
+      <p style="font-size:0.78rem;color:var(--ink2);margin-top:6px;line-height:1.5;">Format a clean revision summary to copy or send to your Quran teacher on WhatsApp.</p>
+      <div style="margin-top:12px;display:flex;gap:10px;">
+        <button class="cta" onclick="shareProgressReport()" style="width:auto;padding:10px 16px;font-size:0.8rem;">
+          <span>Copy Report to Clipboard 📋</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Hifz Mastery Target Estimator Card -->
+    <div class="sett-card" id="masteryEstimatorCard" style="margin-top:16px;"></div>
+
     <div class="sett-card" style="margin-top:16px;">
       <h3>Help &amp; Shortcuts</h3>
       <div class="sett-row">
@@ -339,7 +356,7 @@
       <a href="#" onclick="go('quran'); return false;">Quran</a>
       <a href="#" onclick="go('settings'); return false;">Settings</a>
     </div>
-    <div class="ver" id="appVersion">v1.9.0 (updated 2026-08-18 19:21)</div>
+    <div class="ver" id="appVersion">v2.0.0 (updated 2026-09-02 00:44)</div>
     <div>Built with patience for memorizers of the Holy Quran.</div>
   </footer>
 </div>
@@ -390,10 +407,44 @@
       </div>
     </div>
     
+    <div class="setting-grp">
+      <label>Prompt &amp; Testing Mode</label>
+      <div class="stack-select" id="testModeSelect">
+        <button data-val="full" class="active">
+          <span>📖 Full Prompt</span>
+          <span class="desc">Translation shown + delayed Arabic typewriter reveal</span>
+        </button>
+        <button data-val="first_letter">
+          <span>🔤 First-Letter Hints</span>
+          <span class="desc">Initial letter of each word (ت… ا… ب…)</span>
+        </button>
+        <button data-val="pure">
+          <span>🙈 Pure Memory Test</span>
+          <span class="desc">Hidden text &amp; translation until tapped</span>
+        </button>
+      </div>
+    </div>
+
     <button class="cta" id="btnLaunchSession" style="margin-top:20px">
       <span>Start Session</span>
       <span class="arrow">→</span>
     </button>
+  </div>
+</dialog>
+
+<!-- Mutashabihat Side-by-Side Comparison Dialog -->
+<dialog id="dlgMutashabihat">
+  <div class="sheet-content" style="max-height:90vh;">
+    <div class="grab"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="font-size:1.05rem;font-weight:800;color:var(--gold);display:flex;align-items:center;gap:6px;">
+        <span>🧩</span> <span>Mutashabihat (Similar Verses)</span>
+      </h3>
+      <button class="close-top" style="position:static;font-size:1.2rem;padding:6px 12px;cursor:pointer;" onclick="document.getElementById('dlgMutashabihat').close()">✕</button>
+    </div>
+    <p style="font-size:0.76rem;color:var(--ink2);margin-bottom:14px;">Compare similar verses side-by-side to master subtle phrase differences across Surahs.</p>
+    <div id="mutashabihatContent"></div>
+    <button class="btn-secondary" style="width:100%;margin-top:16px;padding:12px;font-size:0.85rem;font-weight:800;" onclick="document.getElementById('dlgMutashabihat').close()">Close Comparison ✕</button>
   </div>
 </dialog>
 

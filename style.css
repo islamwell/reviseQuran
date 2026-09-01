@@ -3048,6 +3048,65 @@ input:checked + .slider:before {
   50% { opacity: 0.85; }
 }
 
+.audio-repeat-btn {
+  background: var(--card2);
+  border: 1px solid var(--line2);
+  color: var(--gold);
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-spring);
+}
+
+.audio-repeat-btn:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.mutashabihat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--gold-soft);
+  color: var(--gold);
+  border: 1px solid rgba(235, 208, 148, 0.35);
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-spring);
+}
+
+.mutashabihat-badge:hover {
+  background: var(--gold);
+  color: #000000;
+  transform: translateY(-1px);
+}
+
+.mutashabihat-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 14px;
+  margin-bottom: 10px;
+}
+
+.mutashabihat-card .m-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--gold);
+}
+
 
 
 

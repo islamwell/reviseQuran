@@ -218,9 +218,29 @@ function loadState() {
   }
 }
 
-/* ============ AUDIO PLAYER ENGINE (EveryAyah CDN) ============ */
+/* ============ AUDIO PLAYER ENGINE (EveryAyah CDN + Repeat Controls) ============ */
 let currentAudio = null;
 let currentAudioAyahId = null;
+let audioRepeatCount = 1; // 1, 3, 5, or 'inf'
+let audioRepeatRemaining = 1;
+
+export function cycleAudioRepeat() {
+  if (audioRepeatCount === 1) audioRepeatCount = 3;
+  else if (audioRepeatCount === 3) audioRepeatCount = 5;
+  else if (audioRepeatCount === 5) audioRepeatCount = 'inf';
+  else audioRepeatCount = 1;
+  
+  updateAudioRepeatBtnUI();
+  toast(`Audio repeat set to ${audioRepeatCount === 'inf' ? '♾️ Loop' : audioRepeatCount + 'x'}`);
+}
+window.cycleAudioRepeat = cycleAudioRepeat;
+
+function updateAudioRepeatBtnUI() {
+  const btns = document.querySelectorAll('.audio-repeat-btn');
+  btns.forEach(btn => {
+    btn.textContent = audioRepeatCount === 'inf' ? '🔁 ♾️' : `🔁 ${audioRepeatCount}x`;
+  });
+}
 
 export function getAyahAudioUrl(sNum, aNum) {
   const qari = S.qari || 'Alafasy_128kbps';
@@ -243,6 +263,7 @@ export function playAyahAudio(sNum, aNum) {
   }
 
   currentAudioAyahId = ayahId;
+  audioRepeatRemaining = audioRepeatCount === 'inf' ? Infinity : audioRepeatCount;
   updateAudioBtnUI(ayahId, true);
 
   const audio = new Audio(url);
@@ -257,6 +278,17 @@ export function playAyahAudio(sNum, aNum) {
   });
 
   audio.onended = () => {
+    if (audioRepeatCount === 'inf') {
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+      return;
+    }
+    if (audioRepeatRemaining > 1) {
+      audioRepeatRemaining--;
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+      return;
+    }
     updateAudioBtnUI(ayahId, false);
     currentAudio = null;
     currentAudioAyahId = null;
@@ -289,6 +321,167 @@ function updateAudioBtnUI(ayahId, isPlaying) {
       btn.innerHTML = `🔊 Listen`;
     }
   });
+}
+
+/* ============ FIRST-LETTER HINT GENERATOR ============ */
+export function getFirstLetterHint(text) {
+  if (!text) return "";
+  const words = text.trim().split(/\s+/);
+  return words.map(w => {
+    const cleanWord = w.replace(/^[\u064B-\u0653\u0670\u0654\u0655]+/, '');
+    const firstChar = cleanWord.charAt(0);
+    return firstChar ? `${firstChar}…` : '…';
+  }).join(' ');
+}
+
+/* ============ MUTASHABIHAT (SIMILAR VERSES) DETECTOR ============ */
+export function findMutashabihat(sNum, aIdx, text) {
+  if (!text) return [];
+  const clean = removeArabicDiacritics(text);
+  const words = clean.split(/\s+/).filter(w => w.length > 2);
+  if (words.length < 3) return [];
+
+  const results = [];
+  const p1 = words.slice(0, 3).join(' ');
+  const p2 = words.slice(-3).join(' ');
+
+  for (let sKey in QURAN_DATA) {
+    const s = QURAN_DATA[sKey];
+    if (!s || !s.ayahs) continue;
+    s.ayahs.forEach((ay, idx) => {
+      if (s.n === sNum && idx === aIdx) return;
+      const otherClean = removeArabicDiacritics(ay.ar);
+      if (otherClean.includes(p1) || otherClean.includes(p2)) {
+        results.push({
+          sNum: s.n,
+          aIdx: idx,
+          sName: cleanEnName(s.name),
+          sAr: cleanArName(s.ar),
+          ar: ay.ar,
+          en: ay.en
+        });
+      }
+    });
+  }
+  return results.slice(0, 6);
+}
+
+export function openMutashabihatModal(sNum, aIdx, text) {
+  const matches = findMutashabihat(sNum, aIdx, text);
+  const container = document.getElementById('mutashabihatContent');
+  if (!container) return;
+
+  const currentSurah = QURAN_DATA[sNum];
+  const currentAyah = currentSurah?.ayahs?.[aIdx];
+
+  let html = `
+    <div style="padding:12px;background:var(--card2);border-radius:12px;margin-bottom:14px;border:1.5px solid var(--gold);">
+      <div style="font-size:0.75rem;font-weight:800;color:var(--gold);margin-bottom:4px;">
+        Target Verse: ${cleanEnName(currentSurah?.name)} ${sNum}:${aIdx + 1}
+      </div>
+      <div class="ar" style="font-size:1.3rem;line-height:1.8;color:var(--ink);">${currentAyah?.ar || ''}</div>
+      <div style="font-size:0.85rem;color:var(--ink2);margin-top:4px;">${currentAyah?.en || ''}</div>
+    </div>
+  `;
+
+  if (matches.length === 0) {
+    html += `<div class="empty"><span class="big">✨</span>No other identical key phrase overlaps found in Juz 28–30.</div>`;
+  } else {
+    html += matches.map(m => `
+      <div class="mutashabihat-card">
+        <div class="m-head">
+          <span>${m.sName} (${m.sAr}) ${m.sNum}:${m.aIdx + 1}</span>
+          <button class="audio-btn" data-audio-id="${m.sNum}:${m.aIdx + 1}" onclick="playAyahAudio(${m.sNum}, ${m.aIdx + 1})">🔊 Listen</button>
+        </div>
+        <div class="ar" style="font-size:1.25rem;line-height:1.8;color:var(--ink);margin:4px 0;">${m.ar}</div>
+        <div style="font-size:0.82rem;color:var(--ink2);">${m.en}</div>
+      </div>
+    `).join('');
+  }
+
+  container.innerHTML = html;
+  const dlg = document.getElementById('dlgMutashabihat');
+  if (dlg) dlg.showModal();
+}
+window.openMutashabihatModal = openMutashabihatModal;
+
+/* ============ SHAREABLE REVISION REPORT GENERATOR ============ */
+export function generateProgressReport() {
+  const memorized = getMemorizedAyahs();
+  const totalScope = getFlatAyahs().length || 564;
+  const coveragePct = totalScope ? Math.round((memorized.length / totalScope) * 100) : 0;
+  
+  let weakCount = 0;
+  let medCount = 0;
+  let strongCount = 0;
+  
+  memorized.forEach(ayah => {
+    const st = S.stats[ayah.id]?.a || S.stats[ayah.id]?.m;
+    const comb = getCombinedStrength(ayah.id);
+    const r = strengthToRating(comb, st?.lvl);
+    if (r === 1) weakCount++;
+    else if (r === 2) medCount++;
+    else strongCount++;
+  });
+
+  const todayDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+  return `📖 *HifzFlow Revision Report*
+🗓️ Date: ${todayDate}
+🔥 Daily Streak: ${S.streak} Days
+📊 Scope Coverage: ${coveragePct}% (Juz 28–30)
+✅ Tracked Verses: ${memorized.length}/${totalScope}
+
+🟢 Strong (Mastered): ${strongCount}
+🟡 Medium (Reviewing): ${medCount}
+🔴 Weak (Focusing): ${weakCount}
+✨ Recited Today: ${S.today?.done || 0} Verses
+
+*HifzFlow — Guard Your Memorization* ✦`;
+}
+
+export function shareProgressReport() {
+  const text = generateProgressReport();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      toast("Report copied to clipboard! Ready to paste & send 📲");
+    }).catch(() => {
+      alert(text);
+    });
+  } else {
+    alert(text);
+  }
+}
+window.shareProgressReport = shareProgressReport;
+
+/* ============ HIFZ MASTERY ESTIMATOR WIDGET ============ */
+export function getMasteryEstimator() {
+  const memorized = getMemorizedAyahs();
+  const totalScope = getFlatAyahs().length || 564;
+  
+  let weakCount = 0;
+  memorized.forEach(ayah => {
+    const comb = getCombinedStrength(ayah.id);
+    if (comb < 80) weakCount++;
+  });
+
+  const unmemorizedCount = totalScope - memorized.length;
+  const totalVersesToReview = weakCount + unmemorizedCount;
+  const pace = Math.max(S.dailyGoal || 10, 1);
+  
+  const estimatedDays = Math.ceil(totalVersesToReview / pace);
+  const targetDate = new Date();
+  targetDate.setDate(targetDate.getDate() + estimatedDays);
+  
+  const formattedDate = targetDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  
+  return {
+    estimatedDays,
+    targetDate: formattedDate,
+    pace,
+    weakCount,
+    unmemorizedCount
+  };
 }
 
 let syncDebounceTimer = null;
@@ -503,11 +696,11 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v1.9.0 (updated 2026-08-18 19:21)`;  
+    verDiv.textContent = `v2.0.0 (updated 2026-09-02 00:44)`;  
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v1.9.0`;
+    settVerBadge.textContent = `v2.0.0`;
   }
 }
 
@@ -1196,6 +1389,23 @@ function renderInsights() {
 /* ============ 6. RENDER SETTINGS VIEW ============ */
 function renderSettings() {
   renderInsights();
+
+  const est = getMasteryEstimator();
+  const estCard = document.getElementById('masteryEstimatorCard');
+  if (estCard) {
+    estCard.innerHTML = `
+      <h3 style="font-size:0.95rem;font-weight:800;color:var(--gold);display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span>🎯 Hifz Mastery Target Estimator</span>
+        <span style="font-size:0.75rem;color:var(--ink2);">${est.pace} reviews/day</span>
+      </h3>
+      <div style="font-size:1.35rem;font-weight:800;color:var(--acc);margin-bottom:4px;">
+        Projected 90%+ Mastery: ${est.targetDate}
+      </div>
+      <p style="font-size:0.76rem;color:var(--ink2);line-height:1.5;">
+        At your current daily target of <b>${est.pace} reviews/day</b>, you are projected to clear all ${est.weakCount} weak &amp; remaining verses across Juz 28–30 in <b>~${est.estimatedDays} days</b>.
+      </p>
+    `;
+  }
   
   const goalSelect = document.getElementById('goalSelect');
   const cycleSelect = document.getElementById('cycleSelect');
@@ -1485,6 +1695,12 @@ function startPracticeSession() {
   const activeSizeBtn = document.querySelector('#sessSizeSelect button.active');
   const size = activeSizeBtn ? parseInt(activeSizeBtn.dataset.val) : 10;
   
+  const activeTestModeBtn = document.querySelector('#testModeSelect button.active');
+  if (activeTestModeBtn) {
+    S.testMode = activeTestModeBtn.dataset.val;
+    saveState();
+  }
+
   const memorized = getMemorizedAyahs();
   practiceQueue = memorized.map(x => ({ ...x, combined: getCombinedStrength(x.id) ?? 0 }))
     .sort((a, b) => a.combined - b.combined)
@@ -1559,17 +1775,22 @@ function renderPracticeCard() {
     if (currentLvl === 1) { // Weak (🔴)
       highlightBg = 'linear-gradient(135deg, rgba(224, 86, 86, 0.22) 0%, rgba(95, 25, 25, 0.15) 100%)';
       highlightBorder = '1.5px solid rgba(224, 86, 86, 0.55)';
-      extraDelay = 2000; // +2 seconds delay for weak
+      extraDelay = 2000;
     } else if (currentLvl === 2) { // Medium / Average (🟡)
       highlightBg = 'linear-gradient(135deg, rgba(234, 179, 8, 0.22) 0%, rgba(140, 95, 10, 0.15) 100%)';
       highlightBorder = '1.5px solid rgba(234, 179, 8, 0.65)';
-      extraDelay = 1000; // +1 second delay for average
+      extraDelay = 1000;
     } else if (currentLvl === 3) { // Strong (🟢)
       highlightBg = 'linear-gradient(135deg, rgba(22, 117, 102, 0.22) 0%, rgba(15, 60, 52, 0.15) 100%)';
       highlightBorder = '1.5px solid rgba(61, 220, 151, 0.55)';
       extraDelay = 0;
     }
     
+    const mutashabihat = findMutashabihat(ayah.s.n, ayah.ai, ayah.ar);
+    const testMode = S.testMode || 'full';
+    
+    const repeatLabel = audioRepeatCount === 'inf' ? '♾️' : `${audioRepeatCount}x`;
+
     pBody.innerHTML = `
       <span class="phase-chip recite">① Recite from Memory</span>
       <div class="p-card" style="background: ${highlightBg}; border: ${highlightBorder}; transition: all 0.3s ease;">
@@ -1579,10 +1800,24 @@ function renderPracticeCard() {
           <button class="audio-btn" data-audio-id="${ayah.s.n}:${ayah.ai + 1}" onclick="playAyahAudio(${ayah.s.n}, ${ayah.ai + 1}); event.stopPropagation();">
             🔊 Listen
           </button>
+          <button class="audio-repeat-btn" onclick="cycleAudioRepeat(); event.stopPropagation();" title="Cycle audio repeat mode">
+            🔁 ${repeatLabel}
+          </button>
         </span>
+
+        ${mutashabihat.length > 0 ? `
+          <div style="margin: 8px 0 2px;">
+            <span class="mutashabihat-badge" onclick="openMutashabihatModal(${ayah.s.n}, ${ayah.ai}, \`${ayah.ar.replace(/`/g, '')}\`); event.stopPropagation();">
+              🧩 Mutashabihat (${mutashabihat.length} similar)
+            </span>
+          </div>
+        ` : ''}
+
         <p class="p-prompt">Recite aloud from memory</p>
-        <div class="hidden-text revealed" id="hidTextReveal" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: rgba(0,0,0,0.12); border-color: rgba(255,255,255,0.15);">
-          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink);">${ayah.en}</span>
+        <div class="hidden-text revealed" id="hidTextReveal" onclick="this.classList.toggle('show-full');" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: rgba(0,0,0,0.12); border-color: rgba(255,255,255,0.15);">
+          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink); ${testMode === 'pure' ? 'filter: blur(5px); opacity:0.4;' : ''}">
+            ${ayah.en}
+          </span>
           <span class="reveal-ar" id="prArabic" style="min-height: 40px; display: block;"></span>
         </div>
       </div>
@@ -1601,13 +1836,14 @@ function renderPracticeCard() {
     const arEl = document.getElementById('prArabic');
     const fullText = ayah.ar;
     
-    // Cut delay by 70% (30% of original): 300ms min, 45,000ms max for longest ayah (1194 chars)
-    // plus extra delay (+1s if average, +2s if weak)
+    if (testMode === 'first_letter') {
+      if (arEl) arEl.textContent = getFirstLetterHint(fullText);
+    }
+    
     const maxChars = 1194;
     const fraction = Math.min(1, (fullText.length || 1) / maxChars);
     const initialDelay = 300 + fraction * (45000 - 300) + extraDelay;
     
-    // Typewriter animation: displaying letters a little slower (approx 65ms per char)
     const typeSpeed = Math.max(65, Math.min(110, 4500 / (fullText.length || 1)));
     let charIdx = 0;
     
@@ -1622,7 +1858,9 @@ function renderPracticeCard() {
       }
     }
     
-    pBody._revealTimer = setTimeout(startTyping, initialDelay);
+    if (testMode !== 'pure') {
+      pBody._revealTimer = setTimeout(startTyping, initialDelay);
+    }
   }
 }
 
@@ -1859,6 +2097,13 @@ function setupEventListeners() {
   document.querySelectorAll('#sessModeSelect button').forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll('#sessModeSelect button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    };
+  });
+
+  document.querySelectorAll('#testModeSelect button').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#testModeSelect button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
     };
   });
