@@ -696,11 +696,11 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v2.0.0 (updated 2026-09-02 00:44)`;  
+    verDiv.textContent = `v2.0.1 (updated 2026-09-15 15:15)`;  
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v2.0.0`;
+    settVerBadge.textContent = `v2.0.1`;
   }
 }
 
