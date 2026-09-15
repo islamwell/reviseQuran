@@ -140,13 +140,16 @@
     <!-- Monthly Calendar Container -->
     <div id="calendarContainer" style="margin-top:16px;"></div>
 
-    <!-- Selected Day Details Container -->
-    <div id="dayLogDetails" style="margin-top:16px;"></div>
-
-    <!-- Full History Log List -->
-    <div style="margin-top:20px;">
-      <h3 style="font-size:0.92rem;font-weight:800;color:var(--ink);margin-bottom:10px;">All Recitation Logs</h3>
-      <div id="historyLogList"></div>
+    <!-- Collapsible Full History Log List (Collapsed by default, newest first) -->
+    <div class="sett-card" style="margin-top:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none;padding:2px 0;" onclick="toggleAllLogsCollapsible()" id="allLogsHeader">
+        <h3 style="font-size:0.92rem;font-weight:800;color:var(--ink);margin:0;display:flex;align-items:center;gap:8px;">
+          <span>📋 All Recitation Logs</span>
+          <span id="allLogsCountBadge" style="font-size:0.75rem;padding:2px 8px;border-radius:10px;background:var(--card2);color:var(--ink2);border:1px solid var(--line);">0</span>
+        </h3>
+        <span id="allLogsChevron" style="font-size:0.85rem;color:var(--ink3);transition:transform 0.25s;display:inline-block;">▼</span>
+      </div>
+      <div id="historyLogList" style="display:none;margin-top:14px;"></div>
     </div>
   </section>
 
@@ -163,7 +166,7 @@
     <div class="sett-card" style="margin-top:14px;border:1px solid var(--gold);background:rgba(211,156,67,0.08);">
       <h3 style="color:var(--gold);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <span>App Version &amp; Cache</span>
-        <span style="font-size:0.8rem;background:var(--gold);color:#000;padding:2px 8px;border-radius:12px;font-weight:800;" id="settingsVerBadge">v2.0.1</span>
+        <span style="font-size:0.8rem;background:var(--gold);color:#000;padding:2px 8px;border-radius:12px;font-weight:800;" id="settingsVerBadge">v2.0.2</span>
       </h3>
       <div class="sett-row">
         <div>
@@ -356,7 +359,7 @@
       <a href="#" onclick="go('quran'); return false;">Quran</a>
       <a href="#" onclick="go('settings'); return false;">Config</a>
     </div>
-    <div class="ver" id="appVersion">v2.0.1 (updated 2026-09-15 15:15)</div>
+    <div class="ver" id="appVersion">v2.0.2 (updated 2026-09-15 15:45)</div>
     <div>Built with patience for memorizers of the Holy Quran.</div>
   </footer>
 </div>
@@ -451,6 +454,18 @@
 <!-- Ayah Detail & 9-Point Rating Sheet -->
 <dialog id="dlgAyahDetail">
   <div class="sheet-content" id="ayahSheetContent"></div>
+</dialog>
+
+<!-- Selected Day Recitation Details Modal (Instant view, no scrolling) -->
+<dialog id="dlgDayLogDetails">
+  <div class="modal-overlay" style="max-width:440px;">
+    <button class="close-top" onclick="document.getElementById('dlgDayLogDetails').close()">✕</button>
+    <div style="margin-bottom:12px;">
+      <h3 class="modal-title" id="dayLogModalTitle" style="margin:0;font-size:1.15rem;font-weight:800;color:var(--gold);">Day Recitations</h3>
+      <small id="dayLogModalSub" style="font-size:0.75rem;color:var(--ink2);margin-top:2px;display:block;"></small>
+    </div>
+    <div id="dayLogModalBody"></div>
+  </div>
 </dialog>
 
 <!-- Add Log Session Modal -->

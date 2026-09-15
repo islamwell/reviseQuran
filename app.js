@@ -696,11 +696,11 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v2.0.1 (updated 2026-09-15 15:15)`;  
+    verDiv.textContent = `v2.0.2 (updated 2026-09-15 15:45)`;  
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v2.0.1`;
+    settVerBadge.textContent = `v2.0.2`;
   }
 }
 
@@ -1151,9 +1151,93 @@ export function changeCalendarMonth(offset) {
 }
 window.changeCalendarMonth = changeCalendarMonth;
 
+let allLogsExpanded = false;
+
+export function toggleAllLogsCollapsible() {
+  allLogsExpanded = !allLogsExpanded;
+  const list = document.getElementById('historyLogList');
+  const chevron = document.getElementById('allLogsChevron');
+  if (list) {
+    list.style.display = allLogsExpanded ? 'block' : 'none';
+  }
+  if (chevron) {
+    chevron.style.transform = allLogsExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
+  }
+}
+window.toggleAllLogsCollapsible = toggleAllLogsCollapsible;
+
+export function openDayLogModal(dateStr) {
+  const dlg = document.getElementById('dlgDayLogDetails');
+  if (!dlg) return;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const targetDateStr = dateStr || todayStr;
+  const dayLogs = (S.logs || []).filter(l => (l.isoDate || (l.date ? new Date(l.date).toISOString().split('T')[0] : todayStr)) === targetDateStr);
+  
+  dayLogs.sort((a, b) => {
+    const timeA = new Date(a.isoDate || a.date || a.timestamp || 0).getTime();
+    const timeB = new Date(b.isoDate || b.date || b.timestamp || 0).getTime();
+    return timeB - timeA;
+  });
+
+  const dateObj = new Date(targetDateStr + 'T00:00:00');
+  const formattedDate = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+
+  const titleEl = document.getElementById('dayLogModalTitle');
+  const subEl = document.getElementById('dayLogModalSub');
+  const bodyEl = document.getElementById('dayLogModalBody');
+
+  if (titleEl) titleEl.textContent = formattedDate;
+  if (subEl) subEl.textContent = dayLogs.length > 0 
+    ? `${dayLogs.length} recitation session(s) recorded` 
+    : 'No recitations recorded yet';
+
+  if (bodyEl) {
+    if (dayLogs.length > 0) {
+      const totalVerses = dayLogs.reduce((sum, l) => sum + (parseInt(l.count) || 1), 0);
+      bodyEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding:8px 12px;background:var(--acc-soft);border:1px solid var(--acc);border-radius:10px;">
+          <span style="font-size:0.8rem;font-weight:800;color:var(--acc);">Daily Summary</span>
+          <span style="font-size:0.8rem;background:var(--acc);color:#fff;padding:2px 10px;border-radius:10px;font-weight:800;">${totalVerses} Verses</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;padding-right:2px;">
+          ${dayLogs.map(l => `
+            <div class="log-item" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
+              <div style="flex:1;min-width:0;">
+                <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${l.who}</span>
+                <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${l.notes}</div>
+                <small style="font-size:0.68rem;color:var(--ink3);">${l.count || 10} ayahs recited</small>
+              </div>
+              <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--danger);color:var(--danger);margin-left:8px;" onclick="deleteLogItem('${l.id || l.timestamp}')">
+                Delete
+              </button>
+            </div>
+          `).join('')}
+        </div>
+        <button class="cta" style="margin-top:14px;width:100%;font-size:0.82rem;padding:10px;" onclick="openLogForDate('${targetDateStr}')">
+          <span>+ Log Another Recitation</span>
+        </button>
+      `;
+    } else {
+      bodyEl.innerHTML = `
+        <div style="background:var(--bg2);padding:18px 14px;border-radius:12px;border:1.5px dashed var(--line2);text-align:center;font-size:0.8rem;color:var(--ink2);">
+          No recitations logged for <b>${formattedDate}</b>.
+          <button class="cta" style="margin-top:14px;width:100%;font-size:0.82rem;padding:10px;" onclick="openLogForDate('${targetDateStr}')">
+            <span>+ Log Recitation For This Day</span>
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  dlg.showModal();
+}
+window.openDayLogModal = openDayLogModal;
+
 export function selectCalendarDay(dateStr) {
   selectedCalDateStr = dateStr;
   renderHistory();
+  openDayLogModal(dateStr);
 }
 window.selectCalendarDay = selectCalendarDay;
 
@@ -1162,11 +1246,18 @@ export function deleteLogItem(logId) {
   S.logs = S.logs.filter(l => (l.id || l.timestamp?.toString() || l.timestamp) !== logId);
   saveState();
   renderHistory();
+  const dayDlg = document.getElementById('dlgDayLogDetails');
+  if (dayDlg && dayDlg.open && selectedCalDateStr) {
+    openDayLogModal(selectedCalDateStr);
+  }
   toast("Recitation log deleted");
 }
 window.deleteLogItem = deleteLogItem;
 
 export function openLogForDate(dateStr) {
+  const dayDlg = document.getElementById('dlgDayLogDetails');
+  if (dayDlg && dayDlg.open) dayDlg.close();
+
   const dlg = document.getElementById('dlgAddLog');
   if (dlg) {
     const dateInput = document.getElementById('logDateInput');
@@ -1270,58 +1361,18 @@ function renderHistory() {
     `;
   }
 
-  // 2. Render Selected Day Details
-  if (dayDetailsContainer) {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const targetDateStr = selectedCalDateStr || todayStr;
-    const dayLogs = S.logs.filter(l => (l.isoDate || (l.date ? new Date(l.date).toISOString().split('T')[0] : todayStr)) === targetDateStr);
-    const dateObj = new Date(targetDateStr + 'T00:00:00');
-    const formattedDate = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-    
-    if (dayLogs.length > 0) {
-      const totalVerses = dayLogs.reduce((sum, l) => sum + (parseInt(l.count) || 1), 0);
-      dayDetailsContainer.innerHTML = `
-        <div class="sett-card" style="border:1.5px solid var(--acc);background:var(--acc-soft);">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <div>
-              <b style="font-size:0.95rem;color:var(--ink);">${formattedDate}</b>
-              <small style="display:block;font-size:0.72rem;color:var(--ink2);margin-top:2px;">${dayLogs.length} session(s) logged</small>
-            </div>
-            <span style="font-size:0.8rem;background:var(--acc);color:#fff;padding:4px 10px;border-radius:12px;font-weight:800;">${totalVerses} Verses Total</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${dayLogs.map(l => `
-              <div class="log-item" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <span class="who" style="font-size:0.82rem;font-weight:800;color:var(--gold);">Recited to: ${l.who}</span>
-                  <div style="font-size:0.88rem;font-weight:700;margin-top:2px;color:var(--ink);">${l.notes}</div>
-                  <small style="font-size:0.7rem;color:var(--ink3);">${l.count || 10} ayahs recited</small>
-                </div>
-                <button class="btn-secondary" style="padding:4px 10px;font-size:0.72rem;width:auto;border-color:var(--danger);color:var(--danger);" onclick="deleteLogItem('${l.id || l.timestamp}')">
-                  Delete
-                </button>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      `;
-    } else {
-      dayDetailsContainer.innerHTML = `
-        <div style="background:var(--bg2);padding:14px;border-radius:12px;border:1.5px dashed var(--line2);text-align:center;font-size:0.78rem;color:var(--ink2);">
-          No recitations logged for <b>${formattedDate}</b>.
-          <button class="btn-secondary" style="margin-top:10px;padding:6px 14px;font-size:0.78rem;width:auto;margin-left:auto;margin-right:auto;display:block;" onclick="openLogForDate('${targetDateStr}')">
-            + Log Recitation For This Day
-          </button>
-        </div>
-      `;
-    }
+  // 2. Render All Recent Logs List (Collapsed by default, newest first)
+  const countBadge = document.getElementById('allLogsCountBadge');
+  if (countBadge) {
+    countBadge.textContent = S.logs ? S.logs.length : 0;
   }
 
-  // 3. Render All Recent Logs List
   if (container) {
+    container.style.display = allLogsExpanded ? 'block' : 'none';
+
     if (!S.logs || S.logs.length === 0) {
       container.innerHTML = `
-        <div class="empty">
+        <div class="empty" style="padding:16px;">
           <span class="big">📖</span>
           No recitation logs recorded yet.<br>Click <b>"+ Log Recitation"</b> above to record your recitation sessions.
         </div>
@@ -1329,14 +1380,21 @@ function renderHistory() {
       return;
     }
     
-    container.innerHTML = S.logs.map(log => `
-      <div class="log-item" style="margin-bottom:8px;">
-        <div style="flex:1;">
-          <span class="who">Recited to: ${log.who}</span>
-          <div style="font-size:0.85rem;font-weight:700;margin-top:4px;color:var(--ink)">${log.notes}</div>
-          <small style="font-size:0.68rem;color:var(--ink3)">${log.date || log.isoDate} · ${log.count || 10} ayahs</small>
+    // Sort newest first
+    const sortedLogs = [...S.logs].sort((a, b) => {
+      const timeA = new Date(a.isoDate || a.date || a.timestamp || 0).getTime();
+      const timeB = new Date(b.isoDate || b.date || b.timestamp || 0).getTime();
+      return timeB - timeA;
+    });
+
+    container.innerHTML = sortedLogs.map(log => `
+      <div class="log-item" style="margin-bottom:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
+        <div style="flex:1;min-width:0;">
+          <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${log.who}</span>
+          <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${log.notes}</div>
+          <small style="font-size:0.68rem;color:var(--ink3);">${log.date || log.isoDate} · ${log.count || 10} ayahs</small>
         </div>
-        <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--line2);" onclick="deleteLogItem('${log.id || log.timestamp}')">✕</button>
+        <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--line2);margin-left:8px;" onclick="deleteLogItem('${log.id || log.timestamp}')">✕</button>
       </div>
     `).join('');
   }
@@ -2053,7 +2111,7 @@ function setupEventListeners() {
     });
   }
 
-  ['dlgHelp', 'dlgAuth', 'dlgAddLog', 'dlgSessionConfig'].forEach(dlgId => {
+  ['dlgHelp', 'dlgAuth', 'dlgAddLog', 'dlgSessionConfig', 'dlgDayLogDetails', 'dlgMutashabihat'].forEach(dlgId => {
     const dlg = document.getElementById(dlgId);
     if (dlg) {
       dlg.addEventListener('click', (e) => {
@@ -2315,6 +2373,7 @@ function setupEventListeners() {
       if (dlg) dlg.close();
       renderHistory();
       toast("Recitation log saved! ✦");
+      openDayLogModal(dateVal);
     };
   }
   
