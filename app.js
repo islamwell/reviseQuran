@@ -1,15 +1,15 @@
+import { localDateKey, updateStreak } from './lib/streak.js';
+import { RATING_SCALE, ratingToStrength, strengthToRating, trackStrength, combinedStrength, surahRollup, WEAK_LIMIT, STRONG_LIMIT } from './lib/strength.js';
+import { validateProgress, escapeHTML } from './lib/progress-data.js';
+import { SyncClient } from './lib/sync-client.js';
+export { RATING_SCALE, ratingToStrength, strengthToRating };
+
 /* ================================================================
    HifzFlow — Quran Memorization Revision Engine (Phase 1 Expansion)
-   Surahs 63–114 Scope, 9-Point Scale, Dual-Track SM-2, & Analytics
+   Surahs 63–114, self-rated recall, time-decayed estimates, and analytics
    ================================================================ */
 
 /* ============ 3-COLOR RATING SCALE CONFIG ============ */
-export const RATING_SCALE = [
-  { level: 1, label: "Weak", icon: "🔴", pct: 10, iv: 1, class: "lvl-weak", color: "#e05656" },
-  { level: 2, label: "Medium", icon: "🟡", pct: 60, iv: 4, class: "lvl-medium", color: "#eab308" },
-  { level: 3, label: "Strong", icon: "🟢", pct: 100, iv: 14, class: "lvl-strong", color: "#167566" }
-];
-
 export function cleanArName(name) {
   if (!name) return "";
   return name.replace(/^سُورَةُ\s*/g, '').replace(/^سورة\s*/g, '').trim();
@@ -99,24 +99,6 @@ export function cleanEnName(name) {
   return s.trim();
 }
 
-export function ratingToStrength(lvl) {
-  const item = RATING_SCALE.find(r => r.level === lvl);
-  return item ? item.pct : 30;
-}
-
-export function strengthToRating(pct, assignedLvl = null) {
-  if (assignedLvl) {
-    if ([1, 2, 3].includes(assignedLvl)) return assignedLvl;
-    if (assignedLvl >= 7) return 3; // Legacy 9-point strong -> Lvl 3 (Strong 🟢)
-    if (assignedLvl >= 4) return 2; // Legacy 9-point medium -> Lvl 2 (Medium 🟡)
-    if (assignedLvl >= 1) return 1; // Legacy 9-point weak -> Lvl 1 (Weak 🔴)
-  }
-  if (pct === null) return 3;
-  if (pct < 50) return 1;
-  if (pct < 80) return 2;
-  return 3;
-}
-
 /* ============ WISDOM DATA ============ */
 export const WISDOM = [
   { tag: "On Patience", t: "\"O you who believe, seek help through patience and prayer. Indeed, Allah is with the patient.\"", s: "Qur'an 2:153" },
@@ -132,7 +114,7 @@ export const WISDOM = [
 export let QURAN_DATA = {};
 const KEY = "hifzflow-v1.1";
 
-let S = {
+const defaultState = () => ({
   memorized: {}, // surah_num -> boolean or ayah_map
   stats: {},     // "surah:ayah" -> { a: { lvl, iv, last }, m: { lvl, iv, last } }
   logs: [],      // recitation logs: [{ date, who, notes }]
@@ -144,7 +126,11 @@ let S = {
   onboarded: false,
   dailyGoal: 10,
   cycleDays: 30
-};
+});
+let S = defaultState();
+let cloud = null;
+let uiReady = false;
+let syncStatus = "Local only";
 
 // Async Dataset Loader
 export async function loadQuranDataset() {
@@ -195,8 +181,9 @@ function loadState() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      S = { ...S, ...parsed };
+      if (!localStorage.getItem(`${KEY}:legacy-backup`)) localStorage.setItem(`${KEY}:legacy-backup`, raw);
+      const parsed = validateProgress(JSON.parse(raw));
+      S = { ...defaultState(), ...parsed };
       if (!S.today) S.today = { day: "", done: 0 };
       if (!S.dailyGoal) S.dailyGoal = 10;
       if (!S.cycleDays) S.cycleDays = 30;
@@ -408,17 +395,19 @@ window.openMutashabihatModal = openMutashabihatModal;
 /* ============ SHAREABLE REVISION REPORT GENERATOR ============ */
 export function generateProgressReport() {
   const memorized = getMemorizedAyahs();
-  const totalScope = getFlatAyahs().length || 564;
+  const totalScope = getFlatAyahs().length;
   const coveragePct = totalScope ? Math.round((memorized.length / totalScope) * 100) : 0;
   
   let weakCount = 0;
   let medCount = 0;
   let strongCount = 0;
+  let unratedCount = 0;
   
   memorized.forEach(ayah => {
     const st = S.stats[ayah.id]?.a || S.stats[ayah.id]?.m;
     const comb = getCombinedStrength(ayah.id);
-    const r = strengthToRating(comb, st?.lvl);
+    if (comb === null) { unratedCount++; return; }
+    const r = strengthToRating(comb);
     if (r === 1) weakCount++;
     else if (r === 2) medCount++;
     else strongCount++;
@@ -429,13 +418,14 @@ export function generateProgressReport() {
   return `📖 *HifzFlow Revision Report*
 🗓️ Date: ${todayDate}
 🔥 Daily Streak: ${S.streak} Days
-📊 Scope Coverage: ${coveragePct}% (Juz 28–30)
+📊 Tracked Coverage: ${coveragePct}% (Surahs 63–114)
 ✅ Tracked Verses: ${memorized.length}/${totalScope}
 
-🟢 Strong (Mastered): ${strongCount}
+🟢 Strong (Estimated): ${strongCount}
 🟡 Medium (Reviewing): ${medCount}
 🔴 Weak (Focusing): ${weakCount}
-✨ Recited Today: ${S.today?.done || 0} Verses
+⚪ Not yet rated: ${unratedCount}
+✨ Reviewed Today: ${S.today?.done || 0} Verses
 
 *HifzFlow — Guard Your Memorization* ✦`;
 }
@@ -457,7 +447,7 @@ window.shareProgressReport = shareProgressReport;
 /* ============ HIFZ MASTERY ESTIMATOR WIDGET ============ */
 export function getMasteryEstimator() {
   const memorized = getMemorizedAyahs();
-  const totalScope = getFlatAyahs().length || 564;
+  const totalScope = getFlatAyahs().length;
   
   let weakCount = 0;
   memorized.forEach(ayah => {
@@ -485,50 +475,55 @@ export function getMasteryEstimator() {
 }
 
 let syncDebounceTimer = null;
+function showSyncStatus(message) {
+  syncStatus = message;
+  for (const id of ['chipSyncStatus', 'authSyncDetail']) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = message; el.classList.toggle('synced', message === 'Synced'); }
+  }
+  const reauthenticate = document.getElementById('btnReauthenticate');
+  if (reauthenticate) reauthenticate.hidden = !cloud?.user || cloud.verified;
+  const conflict = document.getElementById('syncConflictActions');
+  if (conflict) conflict.hidden = !cloud?.conflict;
+}
 export function syncWithCloudflare() {
   clearTimeout(syncDebounceTimer);
-  syncDebounceTimer = setTimeout(async () => {
-    try {
-      const chipBadge = document.getElementById('chipSyncStatus');
-      if (chipBadge) chipBadge.textContent = 'Syncing...';
-
-      const payload = {
-        userId: S.user?.id || 'guest',
-        data: {
-          memorized: S.memorized,
-          stats: S.stats,
-          logs: S.logs,
-          streak: S.streak,
-          settings: { dailyGoal: S.dailyGoal, cycleDays: S.cycleDays }
-        }
-      };
-
-      const res = await fetch('/api/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
-        if (chipBadge) {
-          chipBadge.textContent = S.user?.email ? 'Synced 🟢' : 'Local 🟡';
-          chipBadge.className = `sync-badge ${S.user?.email ? 'synced' : ''}`;
-        }
-      }
-    } catch (err) {
-      console.warn("Cloudflare background sync offline/failed", err);
-    }
-  }, 1200);
+  if (cloud?.user && cloud.verified) syncDebounceTimer = setTimeout(() => { void cloud.sync(); }, 1200);
 }
-
 export function saveState() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(S));
+    const data = validateProgress(S);
+    if (cloud?.user) cloud.changed(data);
+    else localStorage.setItem(KEY, JSON.stringify(data));
     syncWithCloudflare();
-  } catch (e) {
-    console.error("Failed to save state to local storage", e);
+  } catch (error) {
+    console.error('Could not save progress', error);
+    showSyncStatus('Save failed · export your progress');
   }
 }
+async function initializeCloud() {
+  let draftId = sessionStorage.getItem(`${KEY}:tab`);
+  if (!draftId) { draftId = crypto.randomUUID(); sessionStorage.setItem(`${KEY}:tab`, draftId); }
+  cloud = new SyncClient({ storage: localStorage, prefix: KEY, defaults: defaultState, draftId,
+    apply: (data, user) => {
+      if (data) S = { ...defaultState(), ...data };
+      else { S = defaultState(); loadState(); }
+      S.user = user;
+      applyPreferences();
+      if (uiReady) { updateAuthUI(); renderHome(); renderQuran(); renderRevise(); renderHistory(); renderSettings(); }
+    }, status: showSyncStatus });
+  await cloud.start();
+  updateAuthUI();
+}
+window.retryCloudSync = async () => {
+  if (!cloud || cloud.busy) return;
+  if (cloud.verified) await cloud.sync(); else await cloud.start();
+  updateAuthUI();
+};
+window.resolveCloudConflict = async choice => {
+  if (!confirm(choice === 'cloud' ? 'Use the cloud version? A recovery copy of this device’s progress will be kept.' : 'Replace cloud progress with this device’s version? A recovery copy of both versions will be kept.')) return;
+  await cloud?.resolve(choice);
+};
 
 const idOf = (sn, ai) => `${sn}:${ai}`;
 
@@ -543,29 +538,13 @@ export function getStatBlock(id, track) {
 
 // Retention Curve Calculation (0 to 100%)
 export function calculateStrength(id, track) {
-  const st = S.stats[id]?.[track];
-  if (!st || !st.last) return null;
-  const elapsedDays = (Date.now() - st.last) / 86400000;
-  const basePct = ratingToStrength(st.lvl);
-  const halfLife = Math.max(st.iv, 0.1);
-  return Math.max(0, Math.round(basePct * Math.exp(-elapsedDays / halfLife)));
+  return trackStrength(S.stats[id]?.[track]);
 }
-
 export function getCombinedStrength(id) {
-  const parts = id.split(':');
-  const sNum = parseInt(parts[0]);
-  const a = calculateStrength(id, 'a');
-  const m = calculateStrength(id, 'm');
-  if (a === null && m === null) {
-    if (isSurahMemorized(sNum)) return 100;
-    return null;
-  }
-  if (a !== null && m !== null) return Math.round((a + m) / 2);
-  if (a !== null) return a;
-  return m;
+  return combinedStrength(S.stats[id]);
 }
 
-// 9-Point Scale Rating Update
+// Store the latest self-rating independently from estimated current strength.
 export function setAyahRating(id, track, ratingLevel) {
   const st = getStatBlock(id, track);
   const scaleInfo = RATING_SCALE.find(r => r.level === ratingLevel) || RATING_SCALE[0];
@@ -581,7 +560,7 @@ export function isAyahDue(id, track) {
   const st = S.stats[id]?.[track];
   if (!st || !st.last) return true;
   const strVal = calculateStrength(id, track);
-  return strVal === null || strVal < 70;
+  return strVal === null || strVal < STRONG_LIMIT;
 }
 
 // Get Flat list of all ayahs from loaded Quran dataset
@@ -612,77 +591,20 @@ export function isSurahMemorized(sNum) {
 }
 
 export function getSurahRollup(sNum) {
-  const surah = QURAN_DATA[sNum] || QURAN_DATA[sNum.toString()];
-  if (!surah || !surah.ayahs) return { status: "Not Started", memCount: 0, total: 0, pct: 0, avgStr: 0, strengthClass: "", weakCount: 0, medCount: 0, strongCount: 0 };
-  
-  const total = surah.ayahs.length;
-  const isKnown = isSurahMemorized(sNum);
-  let memCount = 0;
-  let totalWeightedStrength = 0;
-  let sumAyahWordCount = 0;
-  let testedCount = 0;
-  let weakCount = 0;
-  let medCount = 0;
-  let strongCount = 0;
-  
-  surah.ayahs.forEach((ay, idx) => {
-    const id = idOf(sNum, idx);
-    const st = S.stats[id]?.a;
-    const arStr = calculateStrength(id, 'a');
-    
-    if (arStr !== null || (st && st.lvl) || isKnown) {
-      memCount++;
-      if (arStr !== null || (st && st.lvl)) testedCount++;
-      
-      const lvl = st?.lvl || (arStr >= 80 ? 3 : (arStr >= 50 ? 2 : 1));
-      // Base rating strength weights: Weak (🔴) = 10%, Medium (🟡) = 60%, Strong (🟢) = 100%
-      const verseStrength = (lvl === 3) ? 100 : ((lvl === 2) ? 60 : 10);
-      const ayahWordCount = ay.ar ? ay.ar.trim().split(/\s+/).filter(Boolean).length : 1;
-      
-      totalWeightedStrength += (verseStrength * ayahWordCount);
-      sumAyahWordCount += ayahWordCount;
-      
-      if (lvl === 3) strongCount++;
-      else if (lvl === 2) medCount++;
-      else weakCount++;
-    }
-  });
-  
-  const status = !isKnown && memCount === 0 ? "Not Started" : (memCount === total || isKnown ? "Complete" : "Partial");
-  const avgStr = sumAyahWordCount > 0 ? Math.round(totalWeightedStrength / sumAyahWordCount) : (isKnown ? 100 : 0);
-  const pct = isKnown ? 100 : Math.round((memCount / total) * 100);
-  
-  // If surah is memorized but no individual ayah stats, treat all as strong
-  if (isKnown && testedCount === 0) {
-    strongCount = total;
-  }
-  
-  let strengthClass = "";
-  if (isKnown) {
-    if (avgStr >= 80) strengthClass = "card-strong cell-strong";
-    else if (avgStr >= 50) strengthClass = "card-medium cell-medium";
-    else strengthClass = "card-weak cell-weak";
-  }
-  
-  return { status, memCount: isKnown ? total : memCount, total, pct, avgStr, strengthClass, weakCount, medCount, strongCount };
+  return surahRollup(QURAN_DATA[sNum], S.stats, isSurahMemorized(sNum));
 }
 
 // Bulk mark entire surah as memorized
-export function bulkMarkSurahMemorized(sNum, level = 3) {
-  const surah = QURAN_DATA[sNum] || QURAN_DATA[sNum.toString()];
-  if (!surah || !surah.ayahs) return;
-  
+export function bulkMarkSurahMemorized(sNum) {
+  if (!QURAN_DATA[sNum]?.ayahs) return;
   S.memorized[sNum] = true;
-  surah.ayahs.forEach((_, idx) => {
-    const id = idOf(sNum, idx);
-    setAyahRating(id, 'a', level);
-    setAyahRating(id, 'm', level);
-  });
   saveState();
 }
 
 /* ============ PREFERENCES APPLIER ============ */
 function applyPreferences() {
+  applyArabicFont(S.arabicFont || "'Scheherazade New', serif");
+  applyFontSizes(S.arabicFontSize, S.englishFontSize);
   document.documentElement.dataset.theme = S.theme;
   document.documentElement.style.setProperty('--fz', S.zoom);
   const themeBtn = document.getElementById('themeBtn');
@@ -696,32 +618,17 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v2.0.2 (updated 2026-09-15 15:45)`;  
+    verDiv.textContent = `v2.1.0 (security, sync & progress fixes)`;
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v2.0.2`;
+    settVerBadge.textContent = `v2.1.0`;
   }
 }
 
 /* ============ STREAK MANAGEMENT ============ */
-const TODAY_STRING = new Date().toDateString();
-function verifyDailyStreak() {
-  if (S.today.day !== TODAY_STRING) {
-    S.today = { day: TODAY_STRING, done: 0 };
-  }
-  const yesterdayString = new Date(Date.now() - 86400000).toDateString();
-  if (S.lastDay !== TODAY_STRING) {
-    if (S.lastDay === yesterdayString) {
-      S.streak++;
-    } else if (S.lastDay !== null) {
-      S.streak = 1;
-    } else {
-      S.streak = 0;
-    }
-    S.lastDay = TODAY_STRING;
-  }
-  saveState();
+function verifyDailyStreak(completed = false) {
+  if (updateStreak(S, completed)) saveState();
 }
 
 /* ============ UI NAVIGATION (5 MAIN TABS) ============ */
@@ -761,16 +668,12 @@ function getDaysAgo(st) {
 }
 
 function cellBg(v) {
-  if (v === null) return '';
-  if (v >= 80) return '#2fae72';
-  if (v >= 55) return '#6fbf5a';
-  if (v >= 35) return '#cfc64d';
-  if (v >= 18) return '#e8a24d';
-  return '#e05656';
+  return RATING_SCALE[strengthToRating(v) - 1].color;
 }
 
 /* ============ 1. RENDER HOME VIEW ============ */
 function renderHome() {
+  verifyDailyStreak();
   const dayIndex = new Date().getDate() % WISDOM.length;
   const wisdom = WISDOM[dayIndex];
   
@@ -792,7 +695,7 @@ function renderHome() {
   
   memorized.forEach(ayah => {
     const combinedStr = getCombinedStrength(ayah.id);
-    if (combinedStr !== null && combinedStr < 40) weakCount++;
+    if (combinedStr !== null && combinedStr < WEAK_LIMIT) weakCount++;
     if (isAyahDue(ayah.id, 'a')) dueArabic++;
     if (isAyahDue(ayah.id, 'm')) dueMeaning++;
   });
@@ -805,7 +708,7 @@ function renderHome() {
   if (strongBox) strongBox.textContent = `${coveragePct}%`;
   if (weakBox) weakBox.textContent = weakCount;
   
-  const doneCount = S.today.day === TODAY_STRING ? S.today.done : 0;
+  const doneCount = S.today.day === localDateKey() ? S.today.done : 0;
   const goalTarget = S.dailyGoal || 10;
   
   const ringTxt = document.getElementById('ringTxt');
@@ -925,7 +828,7 @@ function renderRevise() {
   groupsMap.forEach((grp) => {
     // Sort items within group weakest first
     grp.items.sort((a, b) => a.combined - b.combined);
-    const avgGrpStr = Math.round(grp.items.reduce((acc, curr) => acc + curr.combined, 0) / grp.items.length);
+    const avgGrpStr = getSurahRollup(grp.surah.n).avgStr;
     grp.avgGrpStr = avgGrpStr;
     
     // Find latest revised timestamp across items in group
@@ -939,10 +842,10 @@ function renderRevise() {
     grp.lastRevised = maxLast;
     
     // Check if the group has ANY weak or medium ayahs (< 90% strength)
-    const hasWeakOrMed = grp.items.some(item => item.combined < 90);
+    const hasWeakOrMed = grp.items.some(item => item.combined < STRONG_LIMIT);
     
-    // Always show Surahs if avgGrpStr < 90 OR if it contains ANY weak/medium ayahs!
-    if (avgGrpStr < 90 || hasWeakOrMed) {
+    // Always show Surahs if avgGrpStr < STRONG_LIMIT OR if it contains ANY weak/medium ayahs!
+    if (avgGrpStr < STRONG_LIMIT || hasWeakOrMed) {
       groups.push(grp);
     }
   });
@@ -967,7 +870,7 @@ function renderRevise() {
       <div class="empty" style="padding: 30px 20px;">
         <span class="big">🎉</span>
         <b style="font-size:1.1rem;color:var(--gold);">All Revision Goals Met!</b><br>
-        <span style="font-size:0.85rem;color:var(--ink2);margin-top:6px;display:block;">All your memorized Surahs are currently at 90%+ strength. Keep up the excellent work!</span>
+        <span style="font-size:0.85rem;color:var(--ink2);margin-top:6px;display:block;">All your memorized Surahs are currently at 80%+ estimated strength. Keep up the excellent work!</span>
       </div>
     `;
     return;
@@ -1136,7 +1039,7 @@ export function toggleSurahMemorized(sNum) {
 /* ============ 4. RENDER HISTORY VIEW (Monthly Calendar & Logs) ============ */
 let calendarYear = new Date().getFullYear();
 let calendarMonth = new Date().getMonth(); // 0-11
-let selectedCalDateStr = new Date().toISOString().split('T')[0];
+let selectedCalDateStr = localDateKey();
 
 export function changeCalendarMonth(offset) {
   calendarMonth += offset;
@@ -1170,9 +1073,9 @@ export function openDayLogModal(dateStr) {
   const dlg = document.getElementById('dlgDayLogDetails');
   if (!dlg) return;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDateKey();
   const targetDateStr = dateStr || todayStr;
-  const dayLogs = (S.logs || []).filter(l => (l.isoDate || (l.date ? new Date(l.date).toISOString().split('T')[0] : todayStr)) === targetDateStr);
+  const dayLogs = (S.logs || []).filter(l => (l.isoDate || (l.date ? localDateKey(new Date(l.date)) : todayStr)) === targetDateStr);
   
   dayLogs.sort((a, b) => {
     const timeA = new Date(a.isoDate || a.date || a.timestamp || 0).getTime();
@@ -1204,11 +1107,11 @@ export function openDayLogModal(dateStr) {
           ${dayLogs.map(l => `
             <div class="log-item" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
               <div style="flex:1;min-width:0;">
-                <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${l.who}</span>
-                <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${l.notes}</div>
-                <small style="font-size:0.68rem;color:var(--ink3);">${l.count || 10} ayahs recited</small>
+                <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${escapeHTML(l.who)}</span>
+                <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${escapeHTML(l.notes)}</div>
+                <small style="font-size:0.68rem;color:var(--ink3);">${escapeHTML(l.count || 10)} ayahs recited</small>
               </div>
-              <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--danger);color:var(--danger);margin-left:8px;" onclick="deleteLogItem('${l.id || l.timestamp}')">
+              <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--danger);color:var(--danger);margin-left:8px;" onclick="deleteLogItem('${escapeHTML(l.id || l.timestamp)}')">
                 Delete
               </button>
             </div>
@@ -1302,12 +1205,12 @@ function renderHistory() {
     
     const firstDayIndex = new Date(calendarYear, calendarMonth, 1).getDay();
     const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDateKey();
     
     // Group logs by isoDate (YYYY-MM-DD)
     const logsByDate = {};
     S.logs.forEach(l => {
-      const d = l.isoDate || (l.date ? new Date(l.date).toISOString().split('T')[0] : todayStr);
+      const d = l.isoDate || (l.date ? localDateKey(new Date(l.date)) : todayStr);
       if (!logsByDate[d]) logsByDate[d] = [];
       logsByDate[d].push(l);
     });
@@ -1390,11 +1293,11 @@ function renderHistory() {
     container.innerHTML = sortedLogs.map(log => `
       <div class="log-item" style="margin-bottom:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
         <div style="flex:1;min-width:0;">
-          <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${log.who}</span>
-          <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${log.notes}</div>
-          <small style="font-size:0.68rem;color:var(--ink3);">${log.date || log.isoDate} · ${log.count || 10} ayahs</small>
+          <span class="who" style="font-size:0.8rem;font-weight:800;color:var(--gold);">Recited to: ${escapeHTML(log.who)}</span>
+          <div style="font-size:0.86rem;font-weight:700;margin-top:2px;color:var(--ink);word-break:break-word;">${escapeHTML(log.notes)}</div>
+          <small style="font-size:0.68rem;color:var(--ink3);">${escapeHTML(log.date || log.isoDate)} · ${escapeHTML(log.count || 10)} ayahs</small>
         </div>
-        <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--line2);margin-left:8px;" onclick="deleteLogItem('${log.id || log.timestamp}')">✕</button>
+        <button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;width:auto;border-color:var(--line2);margin-left:8px;" onclick="deleteLogItem('${escapeHTML(log.id || log.timestamp)}')">✕</button>
       </div>
     `).join('');
   }
@@ -1411,10 +1314,12 @@ function renderInsights() {
   
   // Rating breakdown distribution
   const dist = { 1: 0, 2: 0, 3: 0 };
+  let unratedCount = 0;
   memorized.forEach(ayah => {
     const st = S.stats[ayah.id]?.a || S.stats[ayah.id]?.m;
     const comb = getCombinedStrength(ayah.id);
-    const r = strengthToRating(comb, st?.lvl);
+    if (comb === null) { unratedCount++; return; }
+    const r = strengthToRating(comb);
     dist[r] = (dist[r] || 0) + 1;
   });
   
@@ -1426,7 +1331,8 @@ function renderInsights() {
     </div>
     
     <div class="insight-card">
-      <h3 style="font-size:0.95rem;font-weight:800;">Strength Distribution (3 Colors)</h3>
+      <h3 style="font-size:0.95rem;font-weight:800;">Estimated Current Strength</h3>
+      <p>Not yet rated: ${unratedCount}</p>
       <div class="chart-bar-container">
         ${RATING_SCALE.map(r => {
           const cnt = dist[r.level] || 0;
@@ -1453,14 +1359,14 @@ function renderSettings() {
   if (estCard) {
     estCard.innerHTML = `
       <h3 style="font-size:0.95rem;font-weight:800;color:var(--gold);display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-        <span>🎯 Hifz Mastery Target Estimator</span>
+        <span>🎯 Revision Workload Estimate</span>
         <span style="font-size:0.75rem;color:var(--ink2);">${est.pace} reviews/day</span>
       </h3>
       <div style="font-size:1.35rem;font-weight:800;color:var(--acc);margin-bottom:4px;">
-        Projected 90%+ Mastery: ${est.targetDate}
+        One-pass target: ${est.targetDate}
       </div>
       <p style="font-size:0.76rem;color:var(--ink2);line-height:1.5;">
-        At your current daily target of <b>${est.pace} reviews/day</b>, you are projected to clear all ${est.weakCount} weak &amp; remaining verses across Juz 28–30 in <b>~${est.estimatedDays} days</b>.
+        At your current daily target of <b>${est.pace} reviews/day</b>, one pass through ${est.weakCount + est.unmemorizedCount} verses needing review or learning would take <b>~${est.estimatedDays} days</b>. Repeat reviews and learning time are not included; this is not a mastery prediction.
       </p>
     `;
   }
@@ -1504,7 +1410,7 @@ export function sendNotification(title, body) {
   if ('Notification' in window && Notification.permission === 'granted') {
     new Notification(title, {
       body,
-      icon: '/favicon.ico',
+      icon: '/icons/icon-192.png',
       tag: 'hifz-reminder'
     });
   }
@@ -1528,15 +1434,15 @@ export function checkReminderAlarms() {
   const now = new Date();
   const currentHM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   
-  if (currentHM === S.reminders.time && S.reminders.lastFired !== TODAY_STRING) {
-    S.reminders.lastFired = TODAY_STRING;
+  if (currentHM === S.reminders.time && S.reminders.lastFired !== localDateKey()) {
+    S.reminders.lastFired = localDateKey();
     saveState();
     
     const memorized = getMemorizedAyahs();
     let weakCount = 0;
     memorized.forEach(ayah => {
       const comb = getCombinedStrength(ayah.id);
-      if (comb !== null && comb < 40) weakCount++;
+      if (comb !== null && comb < WEAK_LIMIT) weakCount++;
     });
     
     sendNotification(
@@ -1607,8 +1513,8 @@ export function openSurahDetail(sNum, scrollToIndex = null) {
         const id = idOf(sNum, idx);
         const aSt = S.stats[id]?.a;
         const mSt = S.stats[id]?.m;
-        const aLvl = aSt?.lvl || (aSt ? strengthToRating(calculateStrength(id, 'a')) : null);
-        const mLvl = mSt?.lvl || (mSt ? strengthToRating(calculateStrength(id, 'm')) : null);
+        const aLvl = aSt?.last ? strengthToRating(calculateStrength(id, 'a')) : null;
+        const mLvl = mSt?.last ? strengthToRating(calculateStrength(id, 'm')) : null;
         const aScale = aLvl ? (RATING_SCALE.find(r => r.level === aLvl) || RATING_SCALE[0]) : null;
         const mScale = mLvl ? (RATING_SCALE.find(r => r.level === mLvl) || RATING_SCALE[0]) : null;
         
@@ -1686,7 +1592,7 @@ export function toggleAyahTrack(sNum, idx, track) {
   
   // Cycle: null/unrated (0) -> 1 (Weak 🔴) -> 2 (Medium 🟡) -> 3 (Strong 🟢) -> 1 ...
   let nextLvl = 1;
-  if (st.lvl === 1) nextLvl = 2;
+  if (st.last && st.lvl === 1) nextLvl = 2;
   else if (st.lvl === 2) nextLvl = 3;
   else if (st.lvl === 3) nextLvl = 1;
   
@@ -1750,6 +1656,7 @@ export function openSessionConfig() {
 }
 
 function startPracticeSession() {
+  practiceMode = document.querySelector('#sessModeSelect button.active')?.dataset.val || 'dual';
   const activeSizeBtn = document.querySelector('#sessSizeSelect button.active');
   const size = activeSizeBtn ? parseInt(activeSizeBtn.dataset.val) : 10;
   
@@ -1763,6 +1670,7 @@ function startPracticeSession() {
   practiceQueue = memorized.map(x => ({ ...x, combined: getCombinedStrength(x.id) ?? 0 }))
     .sort((a, b) => a.combined - b.combined)
     .slice(0, size);
+  if (!practiceQueue.length) { toast('Choose a surah to revise first.'); return; }
     
   practiceIndex = 0;
   verifyDailyStreak();
@@ -1787,6 +1695,7 @@ export function startSurahRevision(sNum) {
     combined: getCombinedStrength(idOf(surah.n, idx)) ?? 0
   }));
   
+  practiceMode = 'dual';
   practiceQueue = ayahs;
   practiceIndex = 0;
   verifyDailyStreak();
@@ -1824,7 +1733,7 @@ function renderPracticeCard() {
     
     // Determine grade level for highlighting and delay (+1s average, +2s weak)
     const stA = S.stats[ayah.id]?.a || S.stats[ayah.id]?.m;
-    const currentLvl = strengthToRating(ayah.combined, stA?.lvl);
+    const currentLvl = strengthToRating(ayah.combined);
     
     let highlightBg = 'var(--card)';
     let highlightBorder = '1px solid var(--line)';
@@ -1871,14 +1780,15 @@ function renderPracticeCard() {
           </div>
         ` : ''}
 
-        <p class="p-prompt">Recite aloud from memory</p>
+        <p class="p-prompt">${practiceMode === 'meaning' ? 'Recall the meaning' : practiceMode === 'arabic' ? 'Recite the Arabic aloud' : 'Recite and recall the meaning'}</p>
         <div class="hidden-text revealed" id="hidTextReveal" onclick="this.classList.toggle('show-full');" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: rgba(0,0,0,0.12); border-color: rgba(255,255,255,0.15);">
-          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink); ${testMode === 'pure' ? 'filter: blur(5px); opacity:0.4;' : ''}">
+          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink); ${testMode === 'pure' || practiceMode === 'meaning' ? 'filter: blur(5px); opacity:0.4;' : ''}">
             ${ayah.en}
           </span>
           <span class="reveal-ar" id="prArabic" style="min-height: 40px; display: block;"></span>
         </div>
       </div>
+      <button class="btn-secondary" style="margin-top:12px;width:100%;" onclick="revealPracticeAnswer()">Reveal Answer</button>
       <div class="grade-row" id="practiceGradeRow">
         ${RATING_SCALE.map((r, i) => `
           <button class="grade g${i + 1}" onclick="gradePractice(${r.level})">
@@ -1916,19 +1826,33 @@ function renderPracticeCard() {
       }
     }
     
-    if (testMode !== 'pure') {
+    if (practiceMode === 'meaning') {
+      if (arEl) arEl.textContent = fullText;
+    } else if (testMode !== 'pure') {
       pBody._revealTimer = setTimeout(startTyping, initialDelay);
     }
   }
 }
 
+export function revealPracticeAnswer() {
+  const ayah = practiceQueue[practiceIndex];
+  if (!ayah) return;
+  const body = document.getElementById('pBody');
+  if (body?._revealTimer) clearTimeout(body._revealTimer);
+  const ar = document.getElementById('prArabic');
+  const en = document.getElementById('prTrans');
+  if (ar) ar.textContent = ayah.ar;
+  if (en) { en.style.filter = ''; en.style.opacity = ''; }
+}
+window.revealPracticeAnswer = revealPracticeAnswer;
+
 function gradePractice(level) {
   stopAyahAudio();
   const ayah = practiceQueue[practiceIndex];
-  setAyahRating(ayah.id, 'a', level);
-  setAyahRating(ayah.id, 'm', level);
-  
-  S.today.done++;
+  if (!ayah) return;
+  if (practiceMode !== 'meaning') setAyahRating(ayah.id, 'a', level);
+  if (practiceMode !== 'arabic') setAyahRating(ayah.id, 'm', level);
+  verifyDailyStreak(true);
   saveState();
   
   if (S.today.done === S.dailyGoal) {
@@ -1961,7 +1885,7 @@ function exportState() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `hifzflow_backup_${new Date().toISOString().split('T')[0]}.json`;
+  a.download = `hifzflow_backup_${localDateKey()}.json`;
   a.click();
   toast("Progress backup file downloaded! ✦");
 }
@@ -1972,8 +1896,9 @@ function importState(e) {
   const reader = new FileReader();
   reader.onload = (evt) => {
     try {
-      const parsed = JSON.parse(evt.target.result);
+      const parsed = validateProgress(JSON.parse(evt.target.result));
       if (parsed) {
+        localStorage.setItem(`${KEY}:before-import:${Date.now()}`, JSON.stringify(S));
         S = { ...S, ...parsed };
         saveState();
         applyPreferences();
@@ -1981,7 +1906,7 @@ function importState(e) {
         toast("Progress successfully imported! ✦");
       }
     } catch (err) {
-      toast("Error parsing backup JSON file");
+      toast("Invalid backup. Your existing progress has been kept.");
     }
   };
   reader.readAsText(file);
@@ -1989,8 +1914,12 @@ function importState(e) {
 
 function resetApplication() {
   if (confirm("Reset all hifz records forever?")) {
-    localStorage.removeItem(KEY);
-    window.location.reload();
+    S = defaultState();
+    saveState();
+    applyPreferences();
+    go('home');
+    if (cloud?.user) toast('Account reset saved on this device; cloud sync pending.');
+    else window.location.reload();
   }
 }
 
@@ -2057,10 +1986,7 @@ export function handleKeyDown(e) {
   if (isPracticeOpen) {
     if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
-      const revealTrigger = document.getElementById('hidTextReveal');
-      if (revealTrigger && !revealTrigger.classList.contains('revealed')) {
-        revealTrigger.click();
-      }
+      revealPracticeAnswer();
       return;
     }
 
@@ -2282,7 +2208,7 @@ function setupEventListeners() {
       const dlg = document.getElementById('dlgAddLog');
       const dateInput = document.getElementById('logDateInput');
       if (dateInput && !dateInput.value) {
-        dateInput.value = new Date().toISOString().split('T')[0];
+        dateInput.value = localDateKey();
       }
       if (dlg) dlg.showModal();
     };
@@ -2345,7 +2271,7 @@ function setupEventListeners() {
       const who = whoInput ? whoInput.value.trim() : '';
       const notes = notesInput ? notesInput.value.trim() : '';
       const count = countInput ? (parseInt(countInput.value) || 10) : 10;
-      const dateVal = dateInput && dateInput.value ? dateInput.value : new Date().toISOString().split('T')[0];
+      const dateVal = dateInput && dateInput.value ? dateInput.value : localDateKey();
       
       if (!who || !notes) { toast("Please enter details"); return; }
       
@@ -2355,7 +2281,7 @@ function setupEventListeners() {
       const dateFormatted = dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
       
       S.logs.unshift({
-        id: 'log_' + timestamp,
+        id: 'log_' + crypto.randomUUID(),
         timestamp,
         isoDate: dateVal,
         date: dateFormatted,
@@ -2388,15 +2314,6 @@ function setupEventListeners() {
   // Cloudflare Auth button listeners
   const btnGoogle = document.getElementById('btnGoogleAuth');
   if (btnGoogle) btnGoogle.onclick = () => loginWithGoogle();
-
-  const btnEmail = document.getElementById('btnEmailAuth');
-  if (btnEmail) {
-    btnEmail.onclick = () => {
-      const email = document.getElementById('authEmailInput').value.trim();
-      if (!email || !email.includes('@')) { toast("Please enter a valid email"); return; }
-      loginWithEmail(email);
-    };
-  }
 
   const btnSignOut = document.getElementById('btnSignOut');
   if (btnSignOut) btnSignOut.onclick = () => signOutUser();
@@ -2442,9 +2359,9 @@ export function updateAuthUI() {
   const displayName = document.getElementById('authDisplayName');
   const displayEmail = document.getElementById('authDisplayEmail');
 
-  if (S.user && S.user.email) {
-    if (chipAvatar) chipAvatar.textContent = '🟢';
-    if (chipSyncStatus) { chipSyncStatus.textContent = 'Synced 🟢'; chipSyncStatus.className = 'sync-badge synced'; }
+  if (cloud?.user && S.user?.email) {
+    if (chipAvatar) chipAvatar.textContent = cloud.verified ? '🟢' : '👤';
+
     if (signedOutState) signedOutState.style.display = 'none';
     if (signedInState) signedInState.style.display = 'block';
     if (displayAvatar) displayAvatar.textContent = '👤';
@@ -2452,7 +2369,7 @@ export function updateAuthUI() {
     if (displayEmail) displayEmail.textContent = S.user.email;
   } else {
     if (chipAvatar) chipAvatar.textContent = '👤';
-    if (chipSyncStatus) { chipSyncStatus.textContent = 'Guest'; chipSyncStatus.className = 'sync-badge'; }
+
     if (signedOutState) signedOutState.style.display = 'block';
     if (signedInState) signedInState.style.display = 'none';
   }
@@ -2460,62 +2377,28 @@ export function updateAuthUI() {
 
 export function openAuthModal() {
   updateAuthUI();
+  showSyncStatus(syncStatus);
   const dlg = document.getElementById('dlgAuth');
   if (dlg) dlg.showModal();
 }
 window.openAuthModal = openAuthModal;
 
-export async function loginWithEmail(email) {
-  try {
-    const res = await fetch('/api/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'login_email', email })
-    });
-    const data = await res.json();
-    if (data.success) {
-      S.user = data.user;
-      saveState();
-      updateAuthUI();
-      const dlg = document.getElementById('dlgAuth');
-      if (dlg) dlg.close();
-      toast(`Signed in as ${S.user.email}! ✦`);
-    } else {
-      toast(data.error || "Login failed");
-    }
-  } catch (err) {
-    toast("Network error during login");
-  }
-}
-
 export async function loginWithGoogle() {
   try {
-    const res = await fetch('/api/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'login_google', email: 'user@gmail.com', name: 'Quran Student' })
-    });
+    const res = await fetch('/api/auth', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const data = await res.json();
-    if (data.success) {
-      S.user = data.user;
-      saveState();
-      updateAuthUI();
-      const dlg = document.getElementById('dlgAuth');
-      if (dlg) dlg.close();
-      toast("Signed in with Google! ✦");
+    if (!res.ok || !data.success || !data.configured) {
+      toast('Cloud sign-in is not configured yet. Your local progress is safe.'); return;
     }
-  } catch (err) {
-    toast("Network error during Google sign-in");
-  }
+    window.location.assign('/api/auth?action=login');
+  } catch { toast('Cloud sign-in is unavailable. Your local progress is safe.'); }
 }
-
-export function signOutUser() {
-  S.user = { id: "guest", email: null, name: null, provider: null };
-  saveState();
-  updateAuthUI();
-  const dlg = document.getElementById('dlgAuth');
-  if (dlg) dlg.close();
-  toast("Signed out");
+export async function signOutUser() {
+  clearTimeout(syncDebounceTimer);
+  try {
+    await cloud.signOut();
+    window.location.reload();
+  } catch (error) { toast(error.message); }
 }
 
 export function renderOnboardList() {
@@ -2580,15 +2463,19 @@ window.finishOnboard = finishOnboard;
 async function boot() {
   loadState();
   applyPreferences();
-  verifyDailyStreak();
   setupEventListeners();
   updateAuthUI();
   
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW reg error:', err));
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(err => console.log('SW reg error:', err));
   }
   
   await loadQuranDataset();
+  await initializeCloud();
+  verifyDailyStreak();
+  uiReady = true;
+  window.addEventListener('online', () => { void window.retryCloudSync(); });
+  if (new URLSearchParams(window.location.search).get('signin') === 'failed') toast('Sign-in failed or was cancelled. Your local progress is safe.');
   
   if (!S.onboarded) {
     const obOverlay = document.getElementById('onboard');
@@ -2628,7 +2515,6 @@ window.gradePractice = gradePractice;
 window.finishOnboard = finishOnboard;
 window.openAuthModal = openAuthModal;
 window.loginWithGoogle = loginWithGoogle;
-window.loginWithEmail = loginWithEmail;
 window.signOutUser = signOutUser;
 window.clearAppCacheAndReload = clearAppCacheAndReload;
 window.closeSurahDetail = closeSurahDetail;

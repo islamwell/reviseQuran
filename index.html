@@ -8,6 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Lateef:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -524,8 +526,8 @@
 <dialog id="dlgAuth">
   <div class="modal-overlay">
     <button class="close-top" onclick="document.getElementById('dlgAuth').close()">✕</button>
-    <h3 class="modal-title">Cloudflare Account &amp; Sync</h3>
-    <p style="font-size:0.78rem;color:var(--ink2);margin-bottom:16px;">Sign in to sync your memorization progress, 9-point ratings, and recitation logs across all your devices.</p>
+    <h3 class="modal-title">Account &amp; Sync</h3>
+    <p style="font-size:0.78rem;color:var(--ink2);margin-bottom:16px;">Sign in to sync your memorization progress, verse ratings, and recitation logs across all your devices.</p>
 
     <div id="authSignedOutState">
       <button class="oauth-btn google" id="btnGoogleAuth">
@@ -533,16 +535,7 @@
         <span>Sign in with Google</span>
       </button>
 
-      <div style="text-align:center;margin:14px 0;font-size:0.72rem;color:var(--ink3);">OR EMAIL PASSCODE</div>
-
-      <div class="setting-grp">
-        <input type="email" id="authEmailInput" placeholder="Enter your email address..." style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
-      </div>
-
-      <button class="cta" id="btnEmailAuth" style="margin-top:10px;">
-        <span>Sign In / Register</span>
-        <span class="arrow">→</span>
-      </button>
+      <p style="font-size:0.78rem;color:var(--ink2);margin-top:12px;">Local progress stays on this device. To move it into an account, export it in Config, sign in, then import the backup.</p>
     </div>
 
     <div id="authSignedInState" style="display:none;text-align:center;padding:10px 0;">
@@ -550,7 +543,14 @@
       <b style="font-size:1.05rem;" id="authDisplayName">User Name</b>
       <div style="font-size:0.78rem;color:var(--ink2);margin-top:2px;" id="authDisplayEmail">user@example.com</div>
       <div style="margin-top:14px;padding:8px 12px;background:var(--bg2);border-radius:8px;font-size:0.75rem;color:var(--acc);font-weight:700;" id="authSyncDetail">
-        ✓ Real-Time Cloudflare Sync Active
+        Checking cloud status…
+      </div>
+      <button class="btn-secondary" id="btnReauthenticate" hidden onclick="loginWithGoogle()" style="margin-top:12px;width:100%;">Sign In Again</button>
+      <button class="btn-secondary" onclick="retryCloudSync()" style="margin-top:12px;width:100%;">Retry / Refresh Sync</button>
+      <div id="syncConflictActions" hidden style="margin-top:12px;">
+        <p>Another device has different progress. Both versions are kept in a recovery copy before your choice is applied.</p>
+        <button class="btn-secondary" onclick="resolveCloudConflict('cloud')">Use Cloud Version</button>
+        <button class="btn-secondary" onclick="resolveCloudConflict('local')">Keep This Device's Version</button>
       </div>
       <button class="btn-danger" id="btnSignOut" style="margin-top:16px;width:100%;">Sign Out</button>
     </div>
