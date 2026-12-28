@@ -69,6 +69,7 @@ try {
   assert.ok(cache.urls.some(p => /^\/assets\/.*\.js$/.test(p)));
   assert.ok(cache.urls.some(p => /^\/assets\/.*\.css$/.test(p)));
   assert.ok(!cache.urls.includes('/app.js') && !cache.urls.includes('/style.css'));
+  assert.ok(!cache.urls.includes('/_headers'), '_headers must not be precached as a static asset');
   // Close the online page: offline startup must succeed in a fresh page, not only in memory.
   await page.close();
   await ctx.setOffline(true);

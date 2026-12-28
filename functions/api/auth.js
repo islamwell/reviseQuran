@@ -1,4 +1,4 @@
-import { json, cookie, readCookie, randomToken, hashToken, sameOrigin, sessionUser,
+import { json, cookie, readCookie, randomToken, hashToken, timingSafeHexEqual, logError, sameOrigin, sessionUser,
   SESSION_COOKIE, OAUTH_COOKIE, SESSION_SECONDS, readJSON } from '../../server/security.js';
 function configured(env, request) {
   try {
@@ -31,9 +31,9 @@ export async function onRequestGet({ request, env }) {
     }
     if (action === 'callback') {
       const state = url.searchParams.get('state') || '', browserState = readCookie(request, OAUTH_COOKIE);
-      if (!/^[a-f0-9]{64}$/.test(state) || !/^[a-f0-9]{64}$/.test(browserState)) throw new Error('Invalid state');
-      // Both hashes must select the same, unexpired, one-use authorization flow.
-      const flow = await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash = ? AND state_hash = ? AND expires_at > ? RETURNING verifier').bind(await hashToken(state), await hashToken(browserState), Date.now()).first();
+      if (!timingSafeHexEqual(state, browserState)) throw new Error('Invalid state');
+      // Consume the unexpired, one-use authorization flow bound to the state cookie.
+      const flow = await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash = ? AND expires_at > ? RETURNING verifier').bind(await hashToken(state), Date.now()).first();
       if (!flow || !url.searchParams.get('code') || url.searchParams.has('error')) throw new Error('Invalid flow');
       const tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -57,7 +57,8 @@ export async function onRequestGet({ request, env }) {
       return redirect('/?signin=success', [cookie(SESSION_COOKIE, token, SESSION_SECONDS), cookie(OAUTH_COOKIE, '', 0)]);
     }
     return json({ success: false, error: 'Unknown action' }, 400);
-  } catch {
+  } catch (error) {
+    logError('auth_error', error, { method: request.method, action: action || 'status' });
     if (action === 'callback') return redirect('/?signin=failed', [cookie(OAUTH_COOKIE, '', 0)]);
     return json({ success: false, error: 'Sign-in is temporarily unavailable.' }, 503);
   }
@@ -68,8 +69,12 @@ export async function onRequestPost({ request, env }) {
     const body = await readJSON(request, 4096);
     if (body.action !== 'logout') return json({ success: false, error: 'Use verified Google sign-in.' }, 400);
     const token = readCookie(request, SESSION_COOKIE);
-    if (token && !env?.DB) return json({ success: false, error: 'Could not revoke session. Try again.' }, 503);
-    if (token) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await hashToken(token)).run();
+    const validToken = /^[a-f0-9]{64}$/.test(token);
+    if (validToken && !env?.DB) return json({ success: false, error: 'Could not revoke session. Try again.' }, 503);
+    if (validToken) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await hashToken(token)).run();
     return json({ success: true }, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) });
-  } catch { return json({ success: false, error: 'Could not sign out. Try again.' }, 503); }
+  } catch (error) {
+    logError('auth_error', error, { method: request.method, action: 'logout' });
+    return json({ success: false, error: 'Could not sign out. Try again.' }, 503);
+  }
 }

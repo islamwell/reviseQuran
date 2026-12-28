@@ -1,4 +1,4 @@
-import { json, sessionUser, sameOrigin, readJSON } from '../../server/security.js';
+import { json, sessionUser, sameOrigin, readJSON, logError } from '../../server/security.js';
 import { validateProgress } from '../../lib/progress-data.js';
 async function authorize(request, env) {
   if (!env?.DB) return json({ success: false, error: 'Cloud storage is unavailable.' }, 503);
@@ -14,7 +14,10 @@ export async function onRequestGet({ request, env }) {
     if (user instanceof Response) return user;
     const row = await env.DB.prepare('SELECT data, revision, updated_at FROM progress WHERE user_id = ?').bind(user.id).first();
     return json({ success: true, userId: user.id, data: row ? JSON.parse(row.data) : null, revision: row?.revision || 0, updatedAt: row?.updated_at || null });
-  } catch { return json({ success: false, error: 'Could not load cloud progress.' }, 503); }
+  } catch (error) {
+    logError('sync_error', error, { method: request.method });
+    return json({ success: false, error: 'Could not load cloud progress.' }, 503);
+  }
 }
 export async function onRequestPost({ request, env }) {
   if (!sameOrigin(request)) return json({ success: false, error: 'Forbidden' }, 403);
@@ -35,5 +38,8 @@ export async function onRequestPost({ request, env }) {
     const saved = await statement.first();
     if (!saved) return json({ success: false, conflict: true, error: 'Another device has newer progress. Choose which version to keep.' }, 409);
     return json({ success: true, userId: user.id, revision: saved.revision, updatedAt: now });
-  } catch { return json({ success: false, error: 'Cloud save failed. Your local progress is safe.' }, 503); }
+  } catch (error) {
+    logError('sync_error', error, { method: request.method });
+    return json({ success: false, error: 'Cloud save failed. Your local progress is safe.' }, 503);
+  }
 }

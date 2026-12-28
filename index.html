@@ -2,10 +2,12 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="HifzFlow — Quran memorization and spaced revision companion for Surahs 63–114 with offline support, audio recitation, and optional cloud sync.">
   <meta name="theme-color" content="#070d0b">
   <title>HifzFlow — Guard Your Memorization</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Lateef:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
@@ -17,7 +19,7 @@
 <div id="app">
   <header>
     <div class="hrow">
-      <div class="brand" onclick="go('home')">
+      <div class="brand" role="button" tabindex="0" onclick="go('home')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
         <div class="brand-mark">حِفْظ</div>
         <div>
           <h1 id="appName">HifzFlow</h1>
@@ -25,11 +27,11 @@
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
-        <div class="profile-chip" id="userProfileChip" onclick="openAuthModal()">
+        <div class="profile-chip" id="userProfileChip" role="button" tabindex="0" onclick="openAuthModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
           <span class="avatar" id="chipAvatar">👤</span>
           <span class="sync-badge" id="chipSyncStatus">Guest</span>
         </div>
-        <button class="icon-btn" id="themeBtn">☾</button>
+        <button class="icon-btn" id="themeBtn" aria-label="Toggle color theme">☾</button>
       </div>
     </div>
   </header>
@@ -49,9 +51,9 @@
 
       <!-- Quick Stats -->
       <div class="stat-row">
-        <div class="stat" onclick="toast('Daily review streak')"><b class="fire" id="stStreak">0 🔥</b><span>Day Streak</span></div>
-        <div class="stat" onclick="go('settings')"><b class="strong" id="stStrong">0%</b><span>Coverage</span></div>
-        <div class="stat" onclick="go('revise')"><b id="stWeak" style="color:var(--danger)">0</b><span>Weak Ayahs</span></div>
+        <div class="stat" role="button" tabindex="0" onclick="toast('Daily review streak')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"><b class="fire" id="stStreak">0 🔥</b><span>Day Streak</span></div>
+        <div class="stat" role="button" tabindex="0" onclick="go('settings')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"><b class="strong" id="stStrong">0%</b><span>Coverage</span></div>
+        <div class="stat" role="button" tabindex="0" onclick="go('revise')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"><b id="stWeak" style="color:var(--danger)">0</b><span>Weak Ayahs</span></div>
       </div>
 
       <!-- Revision Goal Card -->
@@ -95,14 +97,14 @@
       <span class="cell untouched" style="width:18px;height:18px;border-radius:6px;background:var(--card2);border:1px solid var(--line)"></span>
       <span>New</span>
     </div>
-    <div id="surahHeatmapGrid" class="hm-grid" style="grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin-top:14px;"></div>
+    <div id="surahHeatmapGrid" class="hm-grid" style="margin-top:14px;"></div>
   </section>
 
   <!-- 2. REVISE VIEW (Intelligent Revision Queue) -->
   <section class="view pad" id="v-revise">
     <div style="margin-top:10px">
       <h2 style="font-size:1.15rem;font-weight:800;letter-spacing:-.02em">Intelligent Revision Queue</h2>
-      <p style="font-size:0.76rem;color:var(--ink2);margin-top:5px;line-height:1.6">Prioritizes your weakest verses first, enforces complete cycle coverage, and runs transition tests.</p>
+      <p style="font-size:0.76rem;color:var(--ink2);margin-top:5px;line-height:1.6">Prioritizes overdue and weakest verses first while enforcing your coverage cycle window.</p>
     </div>
     <div id="revisionQueueList" style="margin-top:16px;"></div>
   </section>
@@ -144,7 +146,7 @@
 
     <!-- Collapsible Full History Log List (Collapsed by default, newest first) -->
     <div class="sett-card" style="margin-top:18px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none;padding:2px 0;" onclick="toggleAllLogsCollapsible()" id="allLogsHeader">
+      <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none;padding:2px 0;" role="button" tabindex="0" onclick="toggleAllLogsCollapsible()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" id="allLogsHeader">
         <h3 style="font-size:0.92rem;font-weight:800;color:var(--ink);margin:0;display:flex;align-items:center;gap:8px;">
           <span>📋 All Recitation Logs</span>
           <span id="allLogsCountBadge" style="font-size:0.75rem;padding:2px 8px;border-radius:10px;background:var(--card2);color:var(--ink2);border:1px solid var(--line);">0</span>
@@ -168,7 +170,7 @@
     <div class="sett-card" style="margin-top:14px;border:1px solid var(--gold);background:rgba(211,156,67,0.08);">
       <h3 style="color:var(--gold);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <span>App Version &amp; Cache</span>
-        <span style="font-size:0.8rem;background:var(--gold);color:#000;padding:2px 8px;border-radius:12px;font-weight:800;" id="settingsVerBadge">v2.0.2</span>
+        <span style="font-size:0.8rem;background:var(--gold);color:#000;padding:2px 8px;border-radius:12px;font-weight:800;" id="settingsVerBadge">v2.1.1</span>
       </h3>
       <div class="sett-row">
         <div>
@@ -185,7 +187,7 @@
       <h3>Revision Preferences</h3>
       <div class="sett-row">
         <div>
-          <label>Complete Coverage Cycle Window</label>
+          <label for="cycleSelect">Complete Coverage Cycle Window</label>
           <small>Guarantees every verse is reviewed within this timeframe.</small>
         </div>
         <select id="cycleSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -196,7 +198,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>Daily Goal Target</label>
+          <label for="goalSelect">Daily Goal Target</label>
           <small>Preferred number of daily check tasks.</small>
         </div>
         <select id="goalSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -209,7 +211,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>Quranic Arabic Font (Tanzil.net)</label>
+          <label for="fontSelect">Quranic Arabic Font (Tanzil.net)</label>
           <small>Choose your preferred Quran font typography.</small>
         </div>
         <select id="fontSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -221,7 +223,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>Arabic Text Font Size</label>
+          <label for="arFontSizeSelect">Arabic Text Font Size</label>
           <small>Adjust font scale for Quranic Arabic text across all cards.</small>
         </div>
         <select id="arFontSizeSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -233,7 +235,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>English Translation Font Size</label>
+          <label for="enFontSizeSelect">English Translation Font Size</label>
           <small>Adjust font scale for English translation &amp; subtitles.</small>
         </div>
         <select id="enFontSizeSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -245,7 +247,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>Audio Reciter (Qari Voice)</label>
+          <label for="qariSelect">Audio Reciter (Qari Voice)</label>
           <small>Choose your preferred audio reciter for verse listening.</small>
         </div>
         <select id="qariSelect" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:6px;font-weight:700">
@@ -272,7 +274,7 @@
       </div>
       <div class="sett-row">
         <div>
-          <label>Preferred Reminder Time</label>
+          <label for="reminderTimeInput">Preferred Reminder Time</label>
           <small>When would you like your main revision nudge?</small>
         </div>
         <input type="time" id="reminderTimeInput" value="08:00" style="background:var(--bg2);border:1px solid var(--line);color:var(--ink);padding:6px 10px;border-radius:6px;font-weight:700;">
@@ -361,7 +363,7 @@
       <a href="#" onclick="go('quran'); return false;">Quran</a>
       <a href="#" onclick="go('settings'); return false;">Config</a>
     </div>
-    <div class="ver" id="appVersion">v2.0.2 (updated 2026-09-15 15:45)</div>
+    <div class="ver" id="appVersion">v2.1.1 (updated 2026-12-28 20:33)</div>
     <div>Built with patience for memorizers of the Holy Quran.</div>
   </footer>
 </div>
@@ -369,7 +371,7 @@
 <!-- PRACTICE VIEW OVERLAY -->
 <div id="practice">
   <div class="p-top">
-    <button class="close" onclick="endSession(false)">✕</button>
+    <button class="close" aria-label="Close" onclick="endSession(false)">✕</button>
     <div class="p-track"><i id="pFill"></i></div>
     <span class="p-count" id="pCount">1/10</span>
   </div>
@@ -381,7 +383,7 @@
 <!-- Session Config Dialog -->
 <dialog id="dlgSessionConfig">
   <div class="modal-overlay">
-    <button class="close-top" onclick="document.getElementById('dlgSessionConfig').close()">✕</button>
+    <button class="close-top" aria-label="Close" onclick="document.getElementById('dlgSessionConfig').close()">✕</button>
     <h3 class="modal-title">Session Settings</h3>
     
     <div class="setting-grp">
@@ -445,7 +447,7 @@
       <h3 style="font-size:1.05rem;font-weight:800;color:var(--gold);display:flex;align-items:center;gap:6px;">
         <span>🧩</span> <span>Mutashabihat (Similar Verses)</span>
       </h3>
-      <button class="close-top" style="position:static;font-size:1.2rem;padding:6px 12px;cursor:pointer;" onclick="document.getElementById('dlgMutashabihat').close()">✕</button>
+      <button class="close-top" aria-label="Close" style="position:static;font-size:1.2rem;padding:6px 12px;cursor:pointer;" onclick="document.getElementById('dlgMutashabihat').close()">✕</button>
     </div>
     <p style="font-size:0.76rem;color:var(--ink2);margin-bottom:14px;">Compare similar verses side-by-side to master subtle phrase differences across Surahs.</p>
     <div id="mutashabihatContent"></div>
@@ -461,7 +463,7 @@
 <!-- Selected Day Recitation Details Modal (Instant view, no scrolling) -->
 <dialog id="dlgDayLogDetails">
   <div class="modal-overlay" style="max-width:440px;">
-    <button class="close-top" onclick="document.getElementById('dlgDayLogDetails').close()">✕</button>
+    <button class="close-top" aria-label="Close" onclick="document.getElementById('dlgDayLogDetails').close()">✕</button>
     <div style="margin-bottom:12px;">
       <h3 class="modal-title" id="dayLogModalTitle" style="margin:0;font-size:1.15rem;font-weight:800;color:var(--gold);">Day Recitations</h3>
       <small id="dayLogModalSub" style="font-size:0.75rem;color:var(--ink2);margin-top:2px;display:block;"></small>
@@ -473,28 +475,28 @@
 <!-- Add Log Session Modal -->
 <dialog id="dlgAddLog">
   <div class="modal-overlay" style="max-width:440px;">
-    <button class="close-top" onclick="document.getElementById('dlgAddLog').close()">✕</button>
+    <button class="close-top" aria-label="Close" onclick="document.getElementById('dlgAddLog').close()">✕</button>
     <h3 class="modal-title">Log Recitation Session</h3>
     <p style="font-size:0.76rem;color:var(--ink2);margin-bottom:12px;">Record your recitation with your teacher or supervisor.</p>
     
     <div class="setting-grp">
-      <label>Recited To (Teacher / Imam / Self)</label>
-      <input type="text" id="logWhoInput" placeholder="e.g. Ustadh Ahmad, Imam, Self..." style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
+      <label for="logWhoInput">Recited To (Teacher / Imam / Self)</label>
+      <input type="text" id="logWhoInput" maxlength="200" placeholder="e.g. Ustadh Ahmad, Imam, Self..." style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
     </div>
     
     <div class="setting-grp" style="position:relative;">
-      <label>Surah Name (Auto-complete)</label>
-      <input type="text" id="logNotesInput" placeholder="Type Surah name (e.g. Mulk, Yasin, Baqarah)..." autocomplete="off" style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
+      <label for="logNotesInput">Surah Name (Auto-complete)</label>
+      <input type="text" id="logNotesInput" maxlength="4000" placeholder="Type Surah name (e.g. Mulk, Naba, Ikhlas)..." autocomplete="off" style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
       <div id="surahAutocomplete" class="autocomplete-dropdown"></div>
     </div>
     
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
       <div class="setting-grp">
-        <label>Ayahs Count</label>
-        <input type="number" id="logCountInput" placeholder="e.g. 30" min="1" value="10" style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
+        <label for="logCountInput">Ayahs Count</label>
+        <input type="number" id="logCountInput" placeholder="e.g. 30" min="1" max="100000" value="10" style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
       </div>
       <div class="setting-grp">
-        <label>Session Date</label>
+        <label for="logDateInput">Session Date</label>
         <input type="date" id="logDateInput" style="width:100%;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);font-weight:700;">
       </div>
     </div>
@@ -525,7 +527,7 @@
 <!-- Cloudflare Auth Modal -->
 <dialog id="dlgAuth">
   <div class="modal-overlay">
-    <button class="close-top" onclick="document.getElementById('dlgAuth').close()">✕</button>
+    <button class="close-top" aria-label="Close" onclick="document.getElementById('dlgAuth').close()">✕</button>
     <h3 class="modal-title">Account &amp; Sync</h3>
     <p style="font-size:0.78rem;color:var(--ink2);margin-bottom:16px;">Sign in to sync your memorization progress, verse ratings, and recitation logs across all your devices.</p>
 
@@ -560,7 +562,7 @@
 <!-- Keyboard Shortcuts & Help Guide Modal -->
 <dialog id="dlgHelp">
   <div class="modal-overlay" style="max-width:540px;">
-    <button class="close-top" onclick="document.getElementById('dlgHelp').close()">✕</button>
+    <button class="close-top" aria-label="Close" onclick="document.getElementById('dlgHelp').close()">✕</button>
     <h3 class="modal-title">⌨️ Keyboard Shortcuts &amp; Guide</h3>
     <p style="font-size:0.78rem;color:var(--ink2);margin-bottom:14px;">Master HifzFlow with fast desktop shortcuts &amp; spaced repetition principles.</p>
 
@@ -580,11 +582,8 @@
         <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 10px;border-radius:6px;">
           <span>Log History</span> <div><kbd class="kbd">4</kbd> <kbd class="kbd">L</kbd></div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 10px;border-radius:6px;">
-          <span>Insights</span> <div><kbd class="kbd">5</kbd> <kbd class="kbd">I</kbd></div>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 10px;border-radius:6px;">
-          <span>Settings</span> <div><kbd class="kbd">6</kbd> <kbd class="kbd">S</kbd></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 10px;border-radius:6px;grid-column:span 2;">
+          <span>Config &amp; Analytics</span> <div><kbd class="kbd">5</kbd> <kbd class="kbd">S</kbd></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 10px;border-radius:6px;grid-column:span 2;">
           <span>Toggle Help &amp; Shortcuts</span> <div><kbd class="kbd">?</kbd> <kbd class="kbd">Shift+/</kbd></div>
@@ -616,14 +615,14 @@
 
     <!-- Section 3: Memorization Principles -->
     <div style="background:var(--card2);padding:12px;border-radius:10px;border:1px solid var(--line2);font-size:0.75rem;line-height:1.5;">
-      <b style="color:var(--acc);display:block;margin-bottom:4px;">💡 Hifz Spaced Repetition Principle</b>
-      <p style="margin:0;color:var(--ink2);">The intelligent SM-2 algorithm schedules your weak verses (🔴) to repeat every 1 day, medium verses (🟡) every 4 days, and strong verses (🟢) every 14 days, ensuring total coverage without forgetting.</p>
+      <b style="color:var(--acc);display:block;margin-bottom:4px;">💡 Hifz Revision Estimate Principle</b>
+      <p style="margin:0;color:var(--ink2);">Estimated strength decays exponentially from your latest self-rating using 1-day (🔴 Weak), 4-day (🟡 Medium), and 14-day (🟢 Strong) intervals, while your coverage cycle window prioritizes verses overdue for review.</p>
     </div>
   </div>
 </dialog>
 
 <!-- 5-TAB NAVIGATION BAR -->
-<nav>
+<nav aria-label="Main navigation">
   <button class="nav-btn on" data-v="home"><span class="ic">⌂</span>Home</button>
   <button class="nav-btn" data-v="revise"><span class="ic">⚡</span>Revise</button>
   <button class="nav-btn" data-v="quran"><span class="ic">▤</span>Quran</button>
@@ -631,7 +630,7 @@
   <button class="nav-btn" data-v="settings"><span class="ic">⚙</span>Config</button>
 </nav>
 
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script type="module" src="./app.js"></script>
 </body>

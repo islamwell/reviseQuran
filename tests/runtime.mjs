@@ -3,7 +3,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFileSync } from 'node:fs';
 import { hashToken, randomToken, SESSION_COOKIE } from '../server/security.js';
 import assert from 'node:assert/strict';
-const mf=new Miniflare(convertV4MiniflareOptions({name:'hifzflow-test',modules:true,scriptPath:'.wrangler/build/index.js',compatibilityDate:'2026-09-19',compatibilityFlags:['nodejs_compat'],d1Databases:['DB']}));
+const mf=new Miniflare(convertV4MiniflareOptions({name:'hifzflow-test',modules:true,scriptPath:'.wrangler/build/index.js',compatibilityDate:'2026-12-17',compatibilityFlags:['nodejs_compat'],d1Databases:['DB']}));
 try {
  const db=await mf.getD1Database('DB');
  for(const stmt of readFileSync(new URL('../migrations/0001_secure_sync.sql',import.meta.url),'utf8').split(';').filter(x=>x.trim())) await db.prepare(stmt).run();

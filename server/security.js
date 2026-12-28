@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 export const SESSION_COOKIE = '__Host-hifz-session';
 export const OAUTH_COOKIE = '__Host-hifz-oauth';
 export const SESSION_SECONDS = 7 * 86400;
@@ -18,6 +19,18 @@ export function randomToken() {
 export async function hashToken(token) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+}
+export function timingSafeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !/^[a-f0-9]{64}$/.test(a) || !/^[a-f0-9]{64}$/.test(b)) return false;
+  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
+export function logError(event, error, extra = {}) {
+  console.error(JSON.stringify({
+    level: 'error',
+    event,
+    ...extra,
+    error: error instanceof Error ? error.message : String(error),
+  }));
 }
 export function sameOrigin(request) {
   return request.headers.get('Origin') === new URL(request.url).origin && request.headers.get('Content-Type')?.split(';')[0].trim() === 'application/json';

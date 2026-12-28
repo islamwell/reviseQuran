@@ -25,7 +25,7 @@ The Vite development server serves the interface only. It does not run `/api/*`.
    - `APP_ORIGIN`: the exact HTTPS origin, without a path, e.g. `https://your-app.pages.dev`.
    - `GOOGLE_CLIENT_ID`: the Google web client ID.
    - `GOOGLE_CLIENT_SECRET`: an encrypted secret. Never put it in frontend code, a committed file, or chat.
-4. Use `npm run build` as the Pages build command, `dist` as the output directory, and the repository root as the project directory so `functions/` is included. Set the Pages Functions compatibility flag `nodejs_compat` and compatibility date `2026-09-19`. Redeploy after configuring bindings and variables.
+4. Use `npm run build` as the Pages build command, `dist` as the output directory, and the repository root as the project directory so `functions/` is included. Set the Pages Functions compatibility flag `nodejs_compat` and compatibility date `2026-12-17`. Redeploy after configuring bindings and variables.
 5. Optionally copy `wrangler.example.jsonc` to `wrangler.jsonc` and replace its placeholders to manage the same non-secret configuration in code. Do not deploy the example unchanged.
 6. Test sign-in/sign-out on HTTPS; then save progress on one browser and restore it on another. Live Google sign-in is not established by the automated tests alone.
 
@@ -56,7 +56,7 @@ Official setup references: [Pages bindings](https://developers.cloudflare.com/pa
 
 All current-strength displays use the same exponential estimate and 50%/80% category thresholds. Arabic and meaning ratings are stored independently. Surah strength is the mean of rated verses' combined strengths; untested verses are counted separately and are never marked mastered automatically. Selecting a known surah adds it to scope without manufacturing ratings. The last self-rating remains in the data while its estimated strength decays.
 
-The model is a revision aid, not a measured probability of recall. The workload estimate is explicitly a one-pass estimate, not a mastery prediction. Streaks advance after a completed practice grade, not on app open. Practice modes update the selected track, and Reveal Answer works in pure-recall mode.
+The model is a revision aid, not a measured probability of recall. The workload estimate is explicitly a one-pass estimate, not a mastery prediction. Streaks advance after a completed practice grade, not on app open. Practice modes update the selected track, and Reveal Answer works in pure-recall mode. The coverage-cycle window marks verses older than the selected number of days as overdue and prioritizes them ahead of recently reviewed verses.
 
 ## Offline reading and revision
 
@@ -72,4 +72,4 @@ Offline availability depends on completing that initial installation and retaini
 
 ## Remaining limitations
 
-The coverage-cycle preference still does not implement a coverage scheduler. Reminders require a running page. Audio is streamed and is not downloaded for offline listening. Live Google credentials, D1 provisioning, and deployment must be configured before the cloud features are usable.
+Reminders require a running page. Audio is streamed and is not downloaded for offline listening. Live Google credentials, D1 provisioning, and deployment must be configured before the cloud features are usable.

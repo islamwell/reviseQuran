@@ -7,7 +7,7 @@
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --font-main: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-arabic: 'Noto Naskh Arabic', 'Amiri', serif;
+  --font-arabic: 'Scheherazade New', 'Noto Naskh Arabic', 'Amiri', serif;
 }
 
 [data-theme="dark"] {
@@ -115,6 +115,15 @@ button {
   background: none;
   color: inherit;
   outline: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
 }
 
 /* Custom premium scrollbar */
@@ -856,7 +865,7 @@ header {
   justify-content: space-between;
   margin-top: 6px;
   font-size: 0.68rem;
-  font-weight: 8500;
+  font-weight: 800;
   color: var(--ink3);
 }
 
@@ -941,8 +950,8 @@ header {
 
 .hm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
 }
 
 .hm-cell {
@@ -1024,6 +1033,13 @@ header {
   background: var(--card2);
   color: var(--ink3);
   border-color: var(--line);
+}
+
+.hm-cell.in-scope,
+.hm-cell.cell-unrated,
+.surah-card.card-unrated {
+  background: var(--card);
+  border: 1.5px dashed var(--acc);
 }
 
 .hm-cell.hm-colored .hm-num {
@@ -2246,7 +2262,7 @@ nav {
 
 #onboard h2 {
   font-size: 1.6rem;
-  font-weight: 8500;
+  font-weight: 800;
   letter-spacing: -0.03em;
   text-align: center;
   line-height: 1.25;
@@ -2434,7 +2450,7 @@ footer .ver {
 
   /* Heatmap – tighter grid */
   .hm-grid {
-    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
     gap: 6px;
   }
 
@@ -2635,7 +2651,7 @@ footer .ver {
 
   /* Heatmap slightly tighter */
   .hm-grid {
-    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 7px;
   }
 

@@ -1,24 +1,17 @@
 import { localDateKey, updateStreak } from './lib/streak.js';
-import { RATING_SCALE, ratingToStrength, strengthToRating, trackStrength, combinedStrength, surahRollup, WEAK_LIMIT, STRONG_LIMIT } from './lib/strength.js';
+import { RATING_SCALE, ratingToStrength, strengthToRating, trackStrength, combinedStrength, surahRollup, isTrackCycleOverdue, isVerseCycleOverdue, compareRevisionPriority, WEAK_LIMIT, STRONG_LIMIT } from './lib/strength.js';
+import { cleanArName, cleanEnName, removeArabicDiacritics, normalizeArabicSearch, matchesSurahQuery, getFirstLetterHint } from './lib/arabic.js';
 import { validateProgress, escapeHTML } from './lib/progress-data.js';
 import { SyncClient } from './lib/sync-client.js';
-export { RATING_SCALE, ratingToStrength, strengthToRating };
+export { RATING_SCALE, ratingToStrength, strengthToRating, cleanArName, cleanEnName, removeArabicDiacritics, getFirstLetterHint };
+
+export const APP_VERSION = 'v2.1.1';
+export const APP_VERSION_FOOTER = 'v2.1.1 (updated 2026-12-28 20:33)';
 
 /* ================================================================
    HifzFlow — Quran Memorization Revision Engine (Phase 1 Expansion)
    Surahs 63–114, self-rated recall, time-decayed estimates, and analytics
    ================================================================ */
-
-/* ============ 3-COLOR RATING SCALE CONFIG ============ */
-export function cleanArName(name) {
-  if (!name) return "";
-  return name.replace(/^سُورَةُ\s*/g, '').replace(/^سورة\s*/g, '').trim();
-}
-
-export function removeArabicDiacritics(text) {
-  if (!text) return "";
-  return text.replace(/[\u064B-\u0653\u0670\u0654\u0655]/g, "").trim();
-}
 
 /**
  * Build a proportional CSS gradient for a surah block based on
@@ -91,14 +84,6 @@ export function buildProportionalGradient(weakCount, medCount, strongCount, isDa
   return { background, border, shadow };
 }
 
-export function cleanEnName(name) {
-  if (!name) return "";
-  let s = name.replace(/^surah\s+/i, '').trim();
-  s = s.replace(/^(Al|An|At|As|Az|Ad|Ar|Ash|Ath|Aa|Al-)\b[- ]?/i, '');
-  s = s.replace(/^(Al|An|At|As|Az|Ad|Ar|Ash|Ath)-/i, '');
-  return s.trim();
-}
-
 /* ============ WISDOM DATA ============ */
 export const WISDOM = [
   { tag: "On Patience", t: "\"O you who believe, seek help through patience and prayer. Indeed, Allah is with the patient.\"", s: "Qur'an 2:153" },
@@ -125,7 +110,13 @@ const defaultState = () => ({
   zoom: 1,
   onboarded: false,
   dailyGoal: 10,
-  cycleDays: 30
+  cycleDays: 30,
+  arabicFont: "'Scheherazade New', serif",
+  arabicFontSize: "medium",
+  englishFontSize: "medium",
+  qari: "Alafasy_128kbps",
+  testMode: "full",
+  reminders: { enabled: false, time: "08:00", lastFired: null }
 });
 let S = defaultState();
 let cloud = null;
@@ -176,6 +167,35 @@ export function applyFontSizes(arSize, enSize) {
   root.style.setProperty('--fz-en', enVal);
 }
 
+function normalizeLogs(logs) {
+  if (!Array.isArray(logs)) return [];
+  return logs.map((log, idx) => {
+    if (!log || typeof log !== 'object') return log;
+    const validId = typeof log.id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(log.id);
+    if (validId) return log;
+    const safeTs = Number.isSafeInteger(log.timestamp) && log.timestamp >= 0 ? log.timestamp : 0;
+    return { ...log, id: `log_${idx}_${safeTs}` };
+  });
+}
+
+function normalizeLogDateKey(log, fallback = localDateKey()) {
+  if (log?.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(log.isoDate)) return log.isoDate;
+  const candidate = log?.date || log?.timestamp;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = new Date(candidate);
+    if (!Number.isNaN(parsed.getTime())) return localDateKey(parsed);
+  }
+  return fallback;
+}
+
+function refreshAllViews() {
+  renderHome();
+  renderRevise();
+  renderQuran();
+  renderHistory();
+  renderSettings();
+}
+
 // Load state from localStorage
 function loadState() {
   try {
@@ -191,13 +211,15 @@ function loadState() {
       if (!S.arabicFontSize) S.arabicFontSize = "medium";
       if (!S.englishFontSize) S.englishFontSize = "medium";
       if (!S.qari) S.qari = "Alafasy_128kbps";
-      if (!S.logs) S.logs = [];
+      if (!S.testMode) S.testMode = "full";
+      S.logs = normalizeLogs(S.logs);
       if (!S.reminders) S.reminders = { enabled: false, time: "08:00", lastFired: null };
     }
     if (!S.arabicFont) S.arabicFont = "'Scheherazade New', serif";
     if (!S.arabicFontSize) S.arabicFontSize = "medium";
     if (!S.englishFontSize) S.englishFontSize = "medium";
     if (!S.qari) S.qari = "Alafasy_128kbps";
+    if (!S.testMode) S.testMode = "full";
     applyArabicFont(S.arabicFont);
     applyFontSizes(S.arabicFontSize, S.englishFontSize);
   } catch (e) {
@@ -310,17 +332,6 @@ function updateAudioBtnUI(ayahId, isPlaying) {
   });
 }
 
-/* ============ FIRST-LETTER HINT GENERATOR ============ */
-export function getFirstLetterHint(text) {
-  if (!text) return "";
-  const words = text.trim().split(/\s+/);
-  return words.map(w => {
-    const cleanWord = w.replace(/^[\u064B-\u0653\u0670\u0654\u0655]+/, '');
-    const firstChar = cleanWord.charAt(0);
-    return firstChar ? `${firstChar}…` : '…';
-  }).join(' ');
-}
-
 /* ============ MUTASHABIHAT (SIMILAR VERSES) DETECTOR ============ */
 export function findMutashabihat(sNum, aIdx, text) {
   if (!text) return [];
@@ -354,20 +365,21 @@ export function findMutashabihat(sNum, aIdx, text) {
 }
 
 export function openMutashabihatModal(sNum, aIdx, text) {
-  const matches = findMutashabihat(sNum, aIdx, text);
   const container = document.getElementById('mutashabihatContent');
   if (!container) return;
 
   const currentSurah = QURAN_DATA[sNum];
   const currentAyah = currentSurah?.ayahs?.[aIdx];
+  const verseText = text ?? currentAyah?.ar ?? '';
+  const matches = findMutashabihat(sNum, aIdx, verseText);
 
   let html = `
     <div style="padding:12px;background:var(--card2);border-radius:12px;margin-bottom:14px;border:1.5px solid var(--gold);">
       <div style="font-size:0.75rem;font-weight:800;color:var(--gold);margin-bottom:4px;">
         Target Verse: ${cleanEnName(currentSurah?.name)} ${sNum}:${aIdx + 1}
       </div>
-      <div class="ar" style="font-size:1.3rem;line-height:1.8;color:var(--ink);">${currentAyah?.ar || ''}</div>
-      <div style="font-size:0.85rem;color:var(--ink2);margin-top:4px;">${currentAyah?.en || ''}</div>
+      <div class="ar" style="font-size:var(--fz-ar, 1.35rem);line-height:1.8;color:var(--ink);">${currentAyah?.ar || ''}</div>
+      <div style="font-size:var(--fz-en, 0.88rem);color:var(--ink2);margin-top:4px;">${currentAyah?.en || ''}</div>
     </div>
   `;
 
@@ -380,8 +392,8 @@ export function openMutashabihatModal(sNum, aIdx, text) {
           <span>${m.sName} (${m.sAr}) ${m.sNum}:${m.aIdx + 1}</span>
           <button class="audio-btn" data-audio-id="${m.sNum}:${m.aIdx + 1}" onclick="playAyahAudio(${m.sNum}, ${m.aIdx + 1})">🔊 Listen</button>
         </div>
-        <div class="ar" style="font-size:1.25rem;line-height:1.8;color:var(--ink);margin:4px 0;">${m.ar}</div>
-        <div style="font-size:0.82rem;color:var(--ink2);">${m.en}</div>
+        <div class="ar" style="font-size:var(--fz-ar, 1.35rem);line-height:1.8;color:var(--ink);margin:4px 0;">${m.ar}</div>
+        <div style="font-size:var(--fz-en, 0.88rem);color:var(--ink2);">${m.en}</div>
       </div>
     `).join('');
   }
@@ -506,11 +518,11 @@ async function initializeCloud() {
   if (!draftId) { draftId = crypto.randomUUID(); sessionStorage.setItem(`${KEY}:tab`, draftId); }
   cloud = new SyncClient({ storage: localStorage, prefix: KEY, defaults: defaultState, draftId,
     apply: (data, user) => {
-      if (data) S = { ...defaultState(), ...data };
+      if (data) S = { ...defaultState(), ...data, logs: normalizeLogs(data.logs) };
       else { S = defaultState(); loadState(); }
       S.user = user;
       applyPreferences();
-      if (uiReady) { updateAuthUI(); renderHome(); renderQuran(); renderRevise(); renderHistory(); renderSettings(); }
+      if (uiReady) { updateAuthUI(); refreshAllViews(); }
     }, status: showSyncStatus });
   await cloud.start();
   updateAuthUI();
@@ -555,12 +567,12 @@ export function setAyahRating(id, track, ratingLevel) {
   saveState();
 }
 
-// Check if Ayah is due or fading
+// Check if Ayah is due, fading, or past coverage cycle window
 export function isAyahDue(id, track) {
   const st = S.stats[id]?.[track];
   if (!st || !st.last) return true;
   const strVal = calculateStrength(id, track);
-  return strVal === null || strVal < STRONG_LIMIT;
+  return strVal === null || strVal < STRONG_LIMIT || isTrackCycleOverdue(st, S.cycleDays || 30);
 }
 
 // Get Flat list of all ayahs from loaded Quran dataset
@@ -618,12 +630,16 @@ function applyPreferences() {
   
   const verDiv = document.getElementById('appVersion');
   if (verDiv) {
-    verDiv.textContent = `v2.1.0 (security, sync & progress fixes)`;
+    verDiv.textContent = APP_VERSION_FOOTER;
   }
   const settVerBadge = document.getElementById('settingsVerBadge');
   if (settVerBadge) {
-    settVerBadge.textContent = `v2.1.0`;
+    settVerBadge.textContent = APP_VERSION;
   }
+  const currentTestMode = S.testMode || 'full';
+  document.querySelectorAll('#testModeSelect button').forEach(b => {
+    b.classList.toggle('active', b.dataset.val === currentTestMode);
+  });
 }
 
 /* ============ STREAK MANAGEMENT ============ */
@@ -749,6 +765,8 @@ function renderHome() {
         if (grad) {
           inlineStyle = `background:${grad.background};border:${grad.border};box-shadow:${grad.shadow};`;
           cellClass = 'hm-cell hm-colored';
+        } else {
+          cellClass = 'hm-cell in-scope';
         }
       } else {
         cellClass = 'hm-cell untouched';
@@ -761,10 +779,11 @@ function renderHome() {
           <b class="hm-en">${enNameClean}</b>
           <span class="hm-count">${rollup.memCount}/${rollup.total}</span>
           <span class="tip">
-            <span class="row"><b>Avg Strength:</b> <span>${rollup.avgStr}%</span></span>
+            <span class="row"><b>Avg Strength:</b> <span>${rollup.ratedCount ? rollup.avgStr + '%' : 'Not rated'}</span></span>
             <span class="row"><b>🔴 Weak:</b> <span>${rollup.weakCount}</span></span>
             <span class="row"><b>🟡 Medium:</b> <span>${rollup.medCount}</span></span>
             <span class="row"><b>🟢 Strong:</b> <span>${rollup.strongCount}</span></span>
+            ${rollup.unratedCount > 0 ? `<span class="row"><b>⚪ Unrated:</b> <span>${rollup.unratedCount}</span></span>` : ''}
           </span>
         </button>
       `;
@@ -806,6 +825,7 @@ function renderRevise() {
   }
   
   // Group all memorized ayahs by Surah
+  const cycleDays = S.cycleDays || 30;
   const groupsMap = new Map();
   memorized.forEach(ayah => {
     const sNum = ayah.s.n;
@@ -815,10 +835,15 @@ function renderRevise() {
         items: []
       });
     }
+    const tracks = S.stats[ayah.id];
     const combined = getCombinedStrength(ayah.id) ?? 0;
+    const lastReviewed = Math.max(tracks?.a?.last || 0, tracks?.m?.last || 0);
+    const overdue = isVerseCycleOverdue(tracks, cycleDays, 'dual');
     groupsMap.get(sNum).items.push({
       ...ayah,
       combined,
+      overdue,
+      lastReviewed,
       sa: calculateStrength(ayah.id, 'a'),
       sm: calculateStrength(ayah.id, 'm')
     });
@@ -826,26 +851,23 @@ function renderRevise() {
   
   const groups = [];
   groupsMap.forEach((grp) => {
-    // Sort items within group weakest first
-    grp.items.sort((a, b) => a.combined - b.combined);
+    // Sort items within group: overdue first, then weakest, then oldest reviewed
+    grp.items.sort(compareRevisionPriority);
     const avgGrpStr = getSurahRollup(grp.surah.n).avgStr;
     grp.avgGrpStr = avgGrpStr;
     
     // Find latest revised timestamp across items in group
     let maxLast = 0;
     grp.items.forEach(it => {
-      const stA = S.stats[it.id]?.a?.last || 0;
-      const stM = S.stats[it.id]?.m?.last || 0;
-      const l = Math.max(stA, stM);
-      if (l > maxLast) maxLast = l;
+      if (it.lastReviewed > maxLast) maxLast = it.lastReviewed;
     });
     grp.lastRevised = maxLast;
     
-    // Check if the group has ANY weak or medium ayahs (< 90% strength)
+    // Include Surahs with avgGrpStr < STRONG_LIMIT, ANY weak/medium ayahs, or ANY cycle-overdue ayahs
     const hasWeakOrMed = grp.items.some(item => item.combined < STRONG_LIMIT);
+    const hasCycleOverdue = grp.items.some(item => item.overdue);
     
-    // Always show Surahs if avgGrpStr < STRONG_LIMIT OR if it contains ANY weak/medium ayahs!
-    if (avgGrpStr < STRONG_LIMIT || hasWeakOrMed) {
+    if (avgGrpStr < STRONG_LIMIT || hasWeakOrMed || hasCycleOverdue) {
       groups.push(grp);
     }
   });
@@ -974,13 +996,7 @@ function renderQuran() {
     if (activeQuranFilter === 'juz30' && surah.juz !== 30) continue;
     if (activeQuranFilter === 'known' && !S.memorized[sNum]) continue;
     
-    if (quranSearchQuery.trim() !== '') {
-      const q = quranSearchQuery.toLowerCase();
-      const matchNum = surah.n.toString() === q;
-      const matchName = surah.name.toLowerCase().includes(q);
-      const matchAr = surah.ar.includes(q);
-      if (!matchNum && !matchName && !matchAr) continue;
-    }
+    if (!matchesSurahQuery(surah, quranSearchQuery)) continue;
     
     const rollup = getSurahRollup(sNum);
     const isKnown = S.memorized[sNum];
@@ -1009,7 +1025,7 @@ function renderQuran() {
           </div>
           <div class="prog-labels">
             <span>Progress: ${rollup.memCount}/${rollup.total} ayahs</span>
-            <span>Avg Strength: ${rollup.avgStr}%</span>
+            <span>Avg Strength: ${rollup.ratedCount ? rollup.avgStr + '%' : 'Not rated yet'}</span>
           </div>
         ` : ''}
         <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">
@@ -1028,7 +1044,7 @@ export function toggleSurahMemorized(sNum) {
   if (S.memorized[sNum]) {
     delete S.memorized[sNum];
   } else {
-    bulkMarkSurahMemorized(sNum, 3);
+    bulkMarkSurahMemorized(sNum);
   }
   saveState();
   renderQuran();
@@ -1075,7 +1091,7 @@ export function openDayLogModal(dateStr) {
 
   const todayStr = localDateKey();
   const targetDateStr = dateStr || todayStr;
-  const dayLogs = (S.logs || []).filter(l => (l.isoDate || (l.date ? localDateKey(new Date(l.date)) : todayStr)) === targetDateStr);
+  const dayLogs = (S.logs || []).filter(l => normalizeLogDateKey(l, todayStr) === targetDateStr);
   
   dayLogs.sort((a, b) => {
     const timeA = new Date(a.isoDate || a.date || a.timestamp || 0).getTime();
@@ -1146,7 +1162,8 @@ window.selectCalendarDay = selectCalendarDay;
 
 export function deleteLogItem(logId) {
   if (!S.logs) return;
-  S.logs = S.logs.filter(l => (l.id || l.timestamp?.toString() || l.timestamp) !== logId);
+  const target = String(logId);
+  S.logs = S.logs.filter((l, idx) => String(l.id ?? l.timestamp ?? idx) !== target);
   saveState();
   renderHistory();
   const dayDlg = document.getElementById('dlgDayLogDetails');
@@ -1192,7 +1209,6 @@ window.selectSurahAutocomplete = selectSurahAutocomplete;
 function renderHistory() {
   const container = document.getElementById('historyLogList');
   const calContainer = document.getElementById('calendarContainer');
-  const dayDetailsContainer = document.getElementById('dayLogDetails');
   
   if (!S.logs) S.logs = [];
 
@@ -1210,7 +1226,7 @@ function renderHistory() {
     // Group logs by isoDate (YYYY-MM-DD)
     const logsByDate = {};
     S.logs.forEach(l => {
-      const d = l.isoDate || (l.date ? localDateKey(new Date(l.date)) : todayStr);
+      const d = normalizeLogDateKey(l, todayStr);
       if (!logsByDate[d]) logsByDate[d] = [];
       logsByDate[d].push(l);
     });
@@ -1536,7 +1552,7 @@ export function openSurahDetail(sNum, scrollToIndex = null) {
             <div id="ayah-ar-${sNum}-${idx}" 
                  class="ar-big" 
                  onclick="toggleAyahTrack(${sNum}, ${idx}, 'a'); event.stopPropagation();" 
-                 style="font-size:1.45rem;line-height:2;margin:0 0 8px;padding:12px 16px;border-radius:12px;background:${arBg};border:${arBorder};transition:all 0.25s ease;cursor:pointer;position:relative;user-select:none;">
+                 style="font-size:var(--fz-ar, 1.45rem);line-height:2;margin:0 0 8px;padding:12px 16px;border-radius:12px;background:${arBg};border:${arBorder};transition:all 0.25s ease;cursor:pointer;position:relative;user-select:none;">
               <span>${ay.ar}</span>
               <span id="ar-icon-${sNum}-${idx}" class="rating-icon-tag" style="position:absolute;top:6px;left:8px;font-size:0.8rem;">${aScale ? aScale.icon : ''}</span>
             </div>
@@ -1545,7 +1561,7 @@ export function openSurahDetail(sNum, scrollToIndex = null) {
             <div id="ayah-en-${sNum}-${idx}" 
                  class="en-big" 
                  onclick="toggleAyahTrack(${sNum}, ${idx}, 'm'); event.stopPropagation();" 
-                 style="font-size:0.9rem;padding:10px 14px;border-radius:10px;background:${enBg};border:${enBorder};transition:all 0.25s ease;cursor:pointer;position:relative;user-select:none;">
+                 style="font-size:var(--fz-en, 0.9rem);padding:10px 14px;border-radius:10px;background:${enBg};border:${enBorder};transition:all 0.25s ease;cursor:pointer;position:relative;user-select:none;">
               <span>${ay.en}</span>
               <span id="en-icon-${sNum}-${idx}" class="rating-icon-tag" style="position:absolute;top:6px;right:8px;font-size:0.8rem;">${mScale ? mScale.icon : ''}</span>
             </div>
@@ -1590,11 +1606,9 @@ export function toggleAyahTrack(sNum, idx, track) {
   const id = idOf(sNum, idx);
   const st = getStatBlock(id, track);
   
-  // Cycle: null/unrated (0) -> 1 (Weak 🔴) -> 2 (Medium 🟡) -> 3 (Strong 🟢) -> 1 ...
-  let nextLvl = 1;
-  if (st.last && st.lvl === 1) nextLvl = 2;
-  else if (st.lvl === 2) nextLvl = 3;
-  else if (st.lvl === 3) nextLvl = 1;
+  // Cycle based on displayed (decayed) level: unrated (0) -> 1 (Weak) -> 2 (Medium) -> 3 (Strong) -> 1 ...
+  const currentLvl = st.last ? strengthToRating(calculateStrength(id, track)) : 0;
+  const nextLvl = currentLvl === 1 ? 2 : currentLvl === 2 ? 3 : 1;
   
   setAyahRating(id, track, nextLvl);
   
@@ -1614,11 +1628,12 @@ export function toggleAyahTrack(sNum, idx, track) {
     iconEl.textContent = scale.icon;
   }
 
-  // Scroll to next ayah within sheet-content after a 1 second delay for rating flow
+  // Scroll to next ayah within sheet-content after a debounced 1 second delay for rating flow
   const nextIdx = idx + 1;
   const hasNext = nextIdx < surah.ayahs.length;
   if (hasNext) {
-    setTimeout(() => {
+    clearTimeout(toggleAyahTrack._scrollTimer);
+    toggleAyahTrack._scrollTimer = setTimeout(() => {
       const nextCard = document.getElementById(`ayah-card-${sNum}-${nextIdx}`);
       const sheetContent = document.getElementById('ayahSheetContent');
       if (nextCard && sheetContent) {
@@ -1635,7 +1650,7 @@ window.rateAyahAndNext = toggleAyahTrack;
 export function openAyahSheet(id) {
   const parts = id.split(':');
   if (parts.length === 2) {
-    openSurahDetail(parseInt(parts[0]));
+    openSurahDetail(parseInt(parts[0], 10), parseInt(parts[1], 10));
   }
 }
 
@@ -1651,24 +1666,39 @@ export function openSessionConfig() {
     go('quran');
     return;
   }
+  const currentTestMode = S.testMode || 'full';
+  document.querySelectorAll('#testModeSelect button').forEach(b => {
+    b.classList.toggle('active', b.dataset.val === currentTestMode);
+  });
   const dlg = document.getElementById('dlgSessionConfig');
   if (dlg) dlg.showModal();
 }
 
-function startPracticeSession() {
+function startPracticeSession(fromModal = false) {
   practiceMode = document.querySelector('#sessModeSelect button.active')?.dataset.val || 'dual';
   const activeSizeBtn = document.querySelector('#sessSizeSelect button.active');
   const size = activeSizeBtn ? parseInt(activeSizeBtn.dataset.val) : 10;
   
-  const activeTestModeBtn = document.querySelector('#testModeSelect button.active');
-  if (activeTestModeBtn) {
-    S.testMode = activeTestModeBtn.dataset.val;
-    saveState();
+  if (fromModal) {
+    const activeTestModeBtn = document.querySelector('#testModeSelect button.active');
+    if (activeTestModeBtn) {
+      S.testMode = activeTestModeBtn.dataset.val;
+      saveState();
+    }
   }
 
+  const cycleDays = S.cycleDays || 30;
   const memorized = getMemorizedAyahs();
-  practiceQueue = memorized.map(x => ({ ...x, combined: getCombinedStrength(x.id) ?? 0 }))
-    .sort((a, b) => a.combined - b.combined)
+  practiceQueue = memorized.map(x => {
+    const tracks = S.stats[x.id];
+    return {
+      ...x,
+      combined: getCombinedStrength(x.id) ?? 0,
+      overdue: isVerseCycleOverdue(tracks, cycleDays, practiceMode),
+      lastReviewed: Math.max(tracks?.a?.last || 0, tracks?.m?.last || 0)
+    };
+  })
+    .sort(compareRevisionPriority)
     .slice(0, size);
   if (!practiceQueue.length) { toast('Choose a surah to revise first.'); return; }
     
@@ -1774,15 +1804,15 @@ function renderPracticeCard() {
 
         ${mutashabihat.length > 0 ? `
           <div style="margin: 8px 0 2px;">
-            <span class="mutashabihat-badge" onclick="openMutashabihatModal(${ayah.s.n}, ${ayah.ai}, \`${ayah.ar.replace(/`/g, '')}\`); event.stopPropagation();">
+            <span class="mutashabihat-badge" onclick="openMutashabihatModal(${ayah.s.n}, ${ayah.ai}); event.stopPropagation();">
               🧩 Mutashabihat (${mutashabihat.length} similar)
             </span>
           </div>
         ` : ''}
 
         <p class="p-prompt">${practiceMode === 'meaning' ? 'Recall the meaning' : practiceMode === 'arabic' ? 'Recite the Arabic aloud' : 'Recite and recall the meaning'}</p>
-        <div class="hidden-text revealed" id="hidTextReveal" onclick="this.classList.toggle('show-full');" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: rgba(0,0,0,0.12); border-color: rgba(255,255,255,0.15);">
-          <span class="hm-en" id="prTrans" style="font-size: 0.95rem; color: var(--ink); ${testMode === 'pure' || practiceMode === 'meaning' ? 'filter: blur(5px); opacity:0.4;' : ''}">
+        <div class="hidden-text revealed" id="hidTextReveal" onclick="revealPracticeAnswer()" style="min-height: 80px; display: flex; flex-direction: column; gap: 10px; justify-content: center; background: var(--bg2); border-color: var(--line2);">
+          <span class="hm-en" id="prTrans" style="font-size: var(--fz-en, 0.95rem); color: var(--ink); ${testMode === 'pure' || practiceMode === 'meaning' ? 'filter: blur(5px); opacity:0.4;' : ''}">
             ${ayah.en}
           </span>
           <span class="reveal-ar" id="prArabic" style="min-height: 40px; display: block;"></span>
@@ -1875,34 +1905,43 @@ function simulateDay() {
     if (S.stats[id].m && S.stats[id].m.last) { S.stats[id].m.last -= 86400000; count++; }
   }
   saveState();
-  renderHome();
+  refreshAllViews();
   toast(`Simulated +1 day. Decayed ${count} active tracks. ⚡`);
 }
 
 function exportState() {
-  const dataStr = JSON.stringify(S, null, 2);
+  const dataStr = JSON.stringify(validateProgress(S), null, 2);
   const blob = new Blob([dataStr], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = `hifzflow_backup_${localDateKey()}.json`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast("Progress backup file downloaded! ✦");
 }
 
 function importState(e) {
-  const file = e.target.files[0];
+  const file = e.target.files?.[0];
+  e.target.value = '';
   if (!file) return;
   const reader = new FileReader();
   reader.onload = (evt) => {
     try {
       const parsed = validateProgress(JSON.parse(evt.target.result));
       if (parsed) {
-        localStorage.setItem(`${KEY}:before-import:${Date.now()}`, JSON.stringify(S));
-        S = { ...S, ...parsed };
+        localStorage.setItem(`${KEY}:before-import:${Date.now()}`, JSON.stringify(validateProgress(S)));
+        const activeUser = cloud?.user || null;
+        S = { ...defaultState(), ...parsed, logs: normalizeLogs(parsed.logs) };
+        if (activeUser) S.user = activeUser;
         saveState();
         applyPreferences();
-        renderHome();
+        const obOverlay = document.getElementById('onboard');
+        if (obOverlay) {
+          obOverlay.classList.toggle('open', !S.onboarded);
+          if (!S.onboarded) renderOnboardList();
+        }
+        refreshAllViews();
         toast("Progress successfully imported! ✦");
       }
     } catch (err) {
@@ -1914,12 +1953,21 @@ function importState(e) {
 
 function resetApplication() {
   if (confirm("Reset all hifz records forever?")) {
+    const activeUser = cloud?.user || null;
     S = defaultState();
+    if (activeUser) S.user = activeUser;
     saveState();
     applyPreferences();
-    go('home');
-    if (cloud?.user) toast('Account reset saved on this device; cloud sync pending.');
-    else window.location.reload();
+    updateAuthUI();
+    refreshAllViews();
+    if (cloud?.user) {
+      const obOverlay = document.getElementById('onboard');
+      if (obOverlay) obOverlay.classList.add('open');
+      renderOnboardList();
+      toast('Account reset saved on this device; cloud sync pending.');
+    } else {
+      window.location.reload();
+    }
   }
 }
 
@@ -1947,17 +1995,22 @@ window.clearAppCacheAndReload = clearAppCacheAndReload;
 
 /* ============ KEYBOARD SHORTCUTS & HELP SYSTEM ============ */
 export function handleKeyDown(e) {
-  // Ignore inside text input elements
+  // Ignore modified browser shortcuts and text inputs
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.target.isContentEditable) return;
+
+  // Ignore global/practice shortcuts while onboarding overlay is active
+  if (document.getElementById('onboard')?.classList.contains('open')) return;
 
   const practiceModal = document.getElementById('practice');
   const isPracticeOpen = practiceModal && practiceModal.classList.contains('open');
   const helpDialog = document.getElementById('dlgHelp');
-  const ayahDetailDialog = document.getElementById('dlgAyahDetail');
+  const openDialogs = Array.from(document.querySelectorAll('dialog[open]'));
+  const hasOtherDialog = openDialogs.some(d => d !== helpDialog);
 
-  // Help dialog toggle ('?' or 'Shift + /')
-  if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+  // Help dialog toggle ('?' or 'Shift + /') when no other modal is open
+  if ((e.key === '?' || (e.shiftKey && e.key === '/')) && !hasOtherDialog) {
     e.preventDefault();
     if (helpDialog) {
       if (helpDialog.open) helpDialog.close();
@@ -1966,20 +2019,15 @@ export function handleKeyDown(e) {
     return;
   }
 
-  // Escape key closes help modal, ayah detail modal, or practice session
+  // Let native <dialog> Escape/Tab/Enter handling work without bleeding into background views
+  if (openDialogs.length > 0) return;
+
+  // Escape key exits practice session
   if (e.key === 'Escape') {
-    if (ayahDetailDialog && ayahDetailDialog.open) {
-      ayahDetailDialog.close();
-      return;
-    }
-    if (helpDialog && helpDialog.open) {
-      helpDialog.close();
-      return;
-    }
     if (isPracticeOpen) {
       endSession(false);
-      return;
     }
+    return;
   }
 
   // Practice session specific shortcuts
@@ -2026,6 +2074,12 @@ function setupEventListeners() {
   // For dlgAyahDetail, sheet-content stops propagation so only true backdrop clicks close it
   const dlgAyah = document.getElementById('dlgAyahDetail');
   if (dlgAyah) {
+    dlgAyah.addEventListener('close', () => {
+      stopAyahAudio();
+      renderHome();
+      renderQuran();
+      renderRevise();
+    });
     dlgAyah.addEventListener('click', (e) => {
       const rect = document.getElementById('ayahSheetContent')?.getBoundingClientRect();
       if (rect) {
@@ -2035,6 +2089,11 @@ function setupEventListeners() {
         }
       }
     });
+  }
+
+  const dlgMut = document.getElementById('dlgMutashabihat');
+  if (dlgMut) {
+    dlgMut.addEventListener('close', () => stopAyahAudio());
   }
 
   ['dlgHelp', 'dlgAuth', 'dlgAddLog', 'dlgSessionConfig', 'dlgDayLogDetails', 'dlgMutashabihat'].forEach(dlgId => {
@@ -2064,9 +2123,14 @@ function setupEventListeners() {
     shareWisdom.onclick = () => {
       const text = document.getElementById('wisText')?.textContent || '';
       const src = document.getElementById('wisSrc')?.textContent || '';
-      if (text) {
-        navigator.clipboard.writeText(`${text} — ${src}`);
-        toast("Wisdom quote copied to clipboard! ✦");
+      if (!text) return;
+      const quote = `${text} — ${src}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(quote)
+          .then(() => toast("Wisdom quote copied to clipboard! ✦"))
+          .catch(() => toast("Could not copy quote"));
+      } else {
+        toast("Clipboard unavailable");
       }
     };
   }
@@ -2127,7 +2191,7 @@ function setupEventListeners() {
   });
   
   const btnLaunch = document.getElementById('btnLaunchSession');
-  if (btnLaunch) btnLaunch.onclick = () => startPracticeSession();
+  if (btnLaunch) btnLaunch.onclick = () => startPracticeSession(true);
   
   const cycleSelect = document.getElementById('cycleSelect');
   if (cycleSelect) {
@@ -2227,15 +2291,7 @@ function setupEventListeners() {
       const matches = [];
       for (const sNum in QURAN_DATA) {
         const surah = QURAN_DATA[sNum];
-        if (!surah) continue;
-        const enName = cleanEnName(surah.name);
-        const arName = cleanArName(surah.ar);
-        if (
-          surah.n.toString() === val ||
-          enName.toLowerCase().includes(val) ||
-          surah.name.toLowerCase().includes(val) ||
-          arName.includes(val)
-        ) {
+        if (matchesSurahQuery(surah, val)) {
           matches.push(surah);
         }
       }
@@ -2270,12 +2326,23 @@ function setupEventListeners() {
       
       const who = whoInput ? whoInput.value.trim() : '';
       const notes = notesInput ? notesInput.value.trim() : '';
-      const count = countInput ? (parseInt(countInput.value) || 10) : 10;
+      const rawCount = countInput && countInput.value !== '' ? Number(countInput.value) : 10;
       const dateVal = dateInput && dateInput.value ? dateInput.value : localDateKey();
       
       if (!who || !notes) { toast("Please enter details"); return; }
-      
+      if (who.length > 200) { toast("Recited-to name must be 200 characters or fewer"); return; }
+      if (notes.length > 4000) { toast("Notes must be 4,000 characters or fewer"); return; }
+      if (!Number.isInteger(rawCount) || rawCount < 1 || rawCount > 100000) {
+        toast("Ayah count must be between 1 and 100,000");
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal) || !Number.isFinite(Date.parse(dateVal + 'T00:00:00'))) {
+        toast("Please select a valid date");
+        return;
+      }
       if (!S.logs) S.logs = [];
+      if (S.logs.length >= 5000) { toast("Log limit reached (5,000 entries)"); return; }
+      const count = rawCount;
       const timestamp = Date.now();
       const dateObj = new Date(dateVal + 'T00:00:00');
       const dateFormatted = dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -2339,10 +2406,16 @@ function setupEventListeners() {
   const reminderTimeInput = document.getElementById('reminderTimeInput');
   if (reminderTimeInput) {
     reminderTimeInput.onchange = (e) => {
-      if (!S.reminders) S.reminders = { enabled: false, time: "08:00" };
-      S.reminders.time = e.target.value;
+      const val = e.target.value;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
+        e.target.value = S.reminders?.time || "08:00";
+        toast("Please select a valid reminder time");
+        return;
+      }
+      if (!S.reminders) S.reminders = { enabled: false, time: "08:00", lastFired: null };
+      S.reminders.time = val;
       saveState();
-      toast(`Reminder time set to ${e.target.value}`);
+      toast(`Reminder time set to ${val}`);
     };
   }
 
@@ -2419,10 +2492,10 @@ export function renderOnboardList() {
             ${surah.n}
           </span>
           <div class="surah-meta">
-            <b>${surah.name}</b>
+            <b>${cleanEnName(surah.name)}</b>
             <span>${surah.en} · ${surah.ayahs.length} Ayahs</span>
           </div>
-          <span class="surah-arname">${surah.ar}</span>
+          <span class="surah-arname">${cleanArName(surah.ar)}</span>
           <button class="know-toggle ${isKnown ? 'on' : ''}" data-sn="${surah.n}">
             ${isKnown ? '✓ Known' : 'I know this'}
           </button>
@@ -2441,7 +2514,7 @@ export function renderOnboardList() {
         btn.classList.remove('on');
         btn.textContent = 'I know this';
       } else {
-        bulkMarkSurahMemorized(sNum, 3);
+        bulkMarkSurahMemorized(sNum);
         btn.classList.add('on');
         btn.textContent = '✓ Known';
       }
@@ -2475,7 +2548,16 @@ async function boot() {
   verifyDailyStreak();
   uiReady = true;
   window.addEventListener('online', () => { void window.retryCloudSync(); });
-  if (new URLSearchParams(window.location.search).get('signin') === 'failed') toast('Sign-in failed or was cancelled. Your local progress is safe.');
+  const bootUrl = new URL(window.location.href);
+  const signinState = bootUrl.searchParams.get('signin');
+  const hadReloadParam = bootUrl.searchParams.has('reload');
+  if (signinState === 'failed') toast('Sign-in failed or was cancelled. Your local progress is safe.');
+  else if (signinState === 'success') toast('Signed in! Cloud sync active ✦');
+  if (signinState || hadReloadParam) {
+    bootUrl.searchParams.delete('signin');
+    bootUrl.searchParams.delete('reload');
+    window.history.replaceState({}, '', bootUrl.pathname + bootUrl.search + bootUrl.hash);
+  }
   
   if (!S.onboarded) {
     const obOverlay = document.getElementById('onboard');

@@ -61,6 +61,19 @@ test('logout revokes server session and clears secure cookie',async()=>{
  assert.equal(r.status,200);assert.match(r.headers.get('Set-Cookie'),/HttpOnly; Secure; SameSite=Lax; Max-Age=0/);
  assert.equal((await get({env,request:request('/api/sync',{token})})).status,401);
 });
+test('malformed logout cookie is ignored cleanly while clearing cookie',async()=>{
+ const r=await authPost({env:{},request:request('/api/auth',{method:'POST',token:'not-a-hex-token',body:{action:'logout'}})});
+ assert.equal(r.status,200);
+ assert.match(r.headers.get('Set-Cookie'),/HttpOnly; Secure; SameSite=Lax; Max-Age=0/);
+});
+test('constant-time state comparison rejects mismatched or malformed states',async()=>{
+ const { timingSafeHexEqual } = await import('../server/security.js');
+ const a='a'.repeat(64), b='b'.repeat(64);
+ assert.equal(timingSafeHexEqual(a,a),true);
+ assert.equal(timingSafeHexEqual(a,b),false);
+ assert.equal(timingSafeHexEqual(a,'short'),false);
+ assert.equal(timingSafeHexEqual('ZZ'+'a'.repeat(62),'ZZ'+'a'.repeat(62)),false);
+});
 test('OAuth requires configured server credentials',async()=>{
  const r=await authGet({env:{},request:request('/api/auth?action=login')});assert.equal(r.status,503);
 });
